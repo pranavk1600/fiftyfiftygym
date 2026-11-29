@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS gym_id VARCHAR(50) REFERENCES gyms(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_status VARCHAR(50) DEFAULT 'pending';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_sent_at TIMESTAMP WITH TIME ZONE;
@@ -107,7 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_plans_gym_id ON membership_plans(gym_id);
 CREATE TABLE IF NOT EXISTS members (
   id VARCHAR(50) PRIMARY KEY,
   gym_id VARCHAR(50) REFERENCES gyms(id) ON DELETE CASCADE,
-  user_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
+  user_id VARCHAR(50),
   full_name VARCHAR(255) NOT NULL,
   phone VARCHAR(50) NOT NULL,
   email VARCHAR(255),
@@ -138,6 +139,7 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS total_amount NUMERIC(10, 2) DEFAULT
 ALTER TABLE members ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(10, 2) DEFAULT 0.00;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS balance_amount NUMERIC(10, 2) DEFAULT 0.00;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS receipt_number VARCHAR(50);
+ALTER TABLE members ADD COLUMN IF NOT EXISTS first_join_date DATE;
 
 CREATE INDEX IF NOT EXISTS idx_members_custom_id ON members(custom_member_id);
 CREATE INDEX IF NOT EXISTS idx_members_receipt_no ON members(receipt_number);
@@ -153,7 +155,7 @@ CREATE INDEX IF NOT EXISTS idx_members_email ON members(LOWER(email));
 CREATE TABLE IF NOT EXISTS member_subscriptions (
   id SERIAL PRIMARY KEY,
   member_id VARCHAR(50) REFERENCES members(id) ON DELETE CASCADE,
-  plan_id INTEGER REFERENCES membership_plans(id) ON DELETE RESTRICT,
+  plan_id INTEGER REFERENCES membership_plans(id) ON DELETE SET NULL,
   gym_id VARCHAR(50) REFERENCES gyms(id) ON DELETE CASCADE,
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,
@@ -162,7 +164,23 @@ CREATE TABLE IF NOT EXISTS member_subscriptions (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE member_subscriptions ALTER COLUMN plan_id DROP NOT NULL;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS gym_id VARCHAR(50) REFERENCES gyms(id) ON DELETE CASCADE;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS plan_name VARCHAR(255);
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS membership_type VARCHAR(100);
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS duration_months INTEGER DEFAULT 1;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS payment_date DATE;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS total_amount NUMERIC(10, 2) DEFAULT 0.00;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS balance_amount NUMERIC(10, 2) DEFAULT 0.00;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS payment_mode VARCHAR(50) DEFAULT 'Cash';
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS receipt_number VARCHAR(50);
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS action_type VARCHAR(30) DEFAULT 'NEW';
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
 CREATE INDEX IF NOT EXISTS idx_subscriptions_member_id ON member_subscriptions(member_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_member_start ON member_subscriptions(member_id, start_date DESC);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_gym_status ON member_subscriptions(gym_id, status);
 
 -- 8. ATTENDANCE CHECK-IN LOGS TABLE
 CREATE TABLE IF NOT EXISTS attendance (
@@ -197,6 +215,15 @@ CREATE TABLE IF NOT EXISTS payments (
   notes TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS gym_id VARCHAR(50) REFERENCES gyms(id) ON DELETE CASCADE;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS member_id VARCHAR(50) REFERENCES members(id) ON DELETE SET NULL;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS member_name VARCHAR(255);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS plan_name VARCHAR(255);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS mode VARCHAR(50) DEFAULT 'UPI';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'paid';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS date DATE DEFAULT CURRENT_DATE;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS notes TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_payments_gym_id ON payments(gym_id);
 CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(date);
@@ -236,7 +263,7 @@ CREATE TABLE IF NOT EXISTS membership_receipts (
   gym_id VARCHAR(50) NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
   member_id VARCHAR(50) NOT NULL REFERENCES members(id) ON DELETE CASCADE,
   membership_subscription_id INTEGER REFERENCES member_subscriptions(id) ON DELETE SET NULL,
-  payment_id VARCHAR(50) REFERENCES payments(id) ON DELETE SET NULL,
+  payment_id VARCHAR(50),
   plan_name VARCHAR(255) NOT NULL,
   amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
   payment_status VARCHAR(50) NOT NULL DEFAULT 'PAYMENT_PENDING',
@@ -244,6 +271,8 @@ CREATE TABLE IF NOT EXISTS membership_receipts (
   storage_path TEXT NOT NULL,
   download_url TEXT,
   issued_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  join_date DATE,
+  expiry_date DATE,
   payment_reference VARCHAR(100),
   payment_mode VARCHAR(50),
   pdf_generated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,

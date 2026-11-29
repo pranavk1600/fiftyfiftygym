@@ -18,6 +18,26 @@ export async function runExcelColumnsMigration() {
       ALTER TABLE members ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(10, 2) DEFAULT 0.00;
       ALTER TABLE members ADD COLUMN IF NOT EXISTS balance_amount NUMERIC(10, 2) DEFAULT 0.00;
       ALTER TABLE members ADD COLUMN IF NOT EXISTS receipt_number VARCHAR(50);
+      ALTER TABLE members ADD COLUMN IF NOT EXISTS first_join_date DATE;
+    `);
+
+    // 1b. Ensure subscription history & receipt date columns
+    await client.query(`
+      ALTER TABLE member_subscriptions ALTER COLUMN plan_id DROP NOT NULL;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS gym_id VARCHAR(50) REFERENCES gyms(id) ON DELETE CASCADE;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS plan_name VARCHAR(255);
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS membership_type VARCHAR(100);
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS duration_months INTEGER DEFAULT 1;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS payment_date DATE;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS total_amount NUMERIC(10, 2) DEFAULT 0.00;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS balance_amount NUMERIC(10, 2) DEFAULT 0.00;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS payment_mode VARCHAR(50) DEFAULT 'Cash';
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS receipt_number VARCHAR(50);
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS action_type VARCHAR(30) DEFAULT 'NEW';
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS notes TEXT;
+      ALTER TABLE member_subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+      ALTER TABLE membership_receipts ADD COLUMN IF NOT EXISTS join_date DATE;
+      ALTER TABLE membership_receipts ADD COLUMN IF NOT EXISTS expiry_date DATE;
     `);
 
     // 2. Add indices for optimal performance

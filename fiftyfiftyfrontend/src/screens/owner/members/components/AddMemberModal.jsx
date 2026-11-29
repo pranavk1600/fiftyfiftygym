@@ -37,6 +37,7 @@ export const AddMemberModal = ({
     totalAmount: 1200,
     paidAmount: 1200,
     balanceAmount: 0,
+    mode: 'UPI',
     receiptNumber: nextId
   });
 
@@ -576,6 +577,26 @@ export const AddMemberModal = ({
                   cursor: 'default'
                 }}
               />
+            </div>
+          </div>
+
+          <div style={{ marginTop: 12, maxWidth: 220 }}>
+            <div className="input-group">
+              <label className="input-label" htmlFor="new-member-mode">
+                Payment Mode
+              </label>
+              <select
+                id="new-member-mode"
+                className="input-control"
+                value={form.mode}
+                onChange={(e) => setForm({ ...form, mode: e.target.value })}
+                disabled={isSubmitting}
+              >
+                <option value="UPI">UPI</option>
+                <option value="Cash">Cash</option>
+                <option value="Card">Card</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+              </select>
             </div>
           </div>
         </div>

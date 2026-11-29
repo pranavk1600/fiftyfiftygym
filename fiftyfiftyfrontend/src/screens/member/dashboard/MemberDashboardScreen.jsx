@@ -8,25 +8,36 @@ import { downloadReceiptPdf, previewReceiptPdf } from '../../../shared/utils/rec
 
 export const MemberDashboardScreen = () => {
   const { user } = useAuth();
+  const [liveProfile, setLiveProfile] = useState(null);
   const [receipts, setReceipts] = useState([]);
   const [isLoadingReceipts, setIsLoadingReceipts] = useState(true);
   const [downloadingId, setDownloadingId] = useState(null);
   const [previewingId, setPreviewingId] = useState(null);
 
   const membershipInfo = {
-    planName: user?.planName || user?.plan || 'No Active Membership',
-    startDate: user?.startDate || null,
-    expiryDate: user?.expiryDate || null,
-    status: user?.membershipStatus || user?.status || 'inactive',
-    visitsThisMonth: user?.visitsThisMonth || 0,
-    totalVisits: user?.totalVisits || 0,
-    daysLeft: user?.daysLeft || 0
+    planName: liveProfile?.plan || user?.planName || user?.plan || 'No Active Membership',
+    startDate: liveProfile?.joinDate || user?.startDate || user?.joinDate || null,
+    expiryDate: liveProfile?.expiryDate || user?.expiryDate || null,
+    status: liveProfile?.status || user?.membershipStatus || user?.status || 'inactive',
+    visitsThisMonth: liveProfile?.visitsThisMonth ?? user?.visitsThisMonth ?? 0,
+    totalVisits: liveProfile?.visits ?? user?.totalVisits ?? 0,
+    daysLeft: liveProfile?.daysLeft ?? user?.daysLeft ?? 0
   };
 
-  const gymName = user?.gymName || user?.gym?.name || 'FiftyFifty Gym';
+  const gymName = liveProfile?.gymName || user?.gymName || user?.gym?.name || 'FiftyFifty Gym';
 
   useEffect(() => {
-    const fetchReceipts = async () => {
+    const fetchMemberData = async () => {
+      try {
+        const profileRes = await apiClient.get('/members/me/profile');
+        const profileData = profileRes.data?.data || profileRes.data;
+        if (profileData && profileData.id) {
+          setLiveProfile(profileData);
+        }
+      } catch (_profileErr) {
+        // Fallback to auth context user if endpoint unavailable
+      }
+
       const memberId = user?.memberId || user?.id;
       if (!memberId) {
         setIsLoadingReceipts(false);
@@ -50,7 +61,7 @@ export const MemberDashboardScreen = () => {
       }
     };
 
-    fetchReceipts();
+    fetchMemberData();
   }, [user]);
 
   return (

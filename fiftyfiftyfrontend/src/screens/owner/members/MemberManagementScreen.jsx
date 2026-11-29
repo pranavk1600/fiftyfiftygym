@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { UserPlus, ChevronLeft, ChevronRight, Upload, Trash2, RefreshCw, Search, X } from 'lucide-react';
+import { UserPlus, ChevronLeft, ChevronRight, Upload, Trash2, RefreshCw, Search, X, MessageCircle } from 'lucide-react';
 import { Button } from '../../../shared/components/Button/Button';
 import { Table } from '../../../shared/components/Table/Table';
 import { ImportMembersModal } from './ImportMembersModal';
 import { useToast } from '../../../context/ToastContext';
+import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
+import { openWhatsAppReminder, detectReminderContext } from '../../../shared/utils/whatsappReminder';
 
 import { formatExcelDate } from '../../../shared/utils/formatters';
 
@@ -12,15 +14,19 @@ import { formatExcelDate } from '../../../shared/utils/formatters';
 import { getMemberColumns } from './components/memberTableColumns';
 import { AddMemberModal } from './components/AddMemberModal';
 import { EditMemberModal } from './components/EditMemberModal';
+import { RenewPlanModal } from './components/RenewPlanModal';
 import { MemberProfileModal } from './components/MemberProfileModal';
 import { ReceiptViewerModal } from './components/ReceiptViewerModal';
 import { CustomAlertModal } from './components/CustomAlertModal';
+import { WhatsAppReminderModal } from './components/WhatsAppReminderModal';
 
 // Styles
 import './styles/memberManagement.css';
 
 export const MemberManagementScreen = () => {
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const gymName = user?.gymName || user?.gym?.name || 'FiftyFifty Gym';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
@@ -40,6 +46,10 @@ export const MemberManagementScreen = () => {
   const [selectedMember, setSelectedMember] = useState(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [memberToEdit, setMemberToEdit] = useState(null);
+  const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
+  const [memberToRenew, setMemberToRenew] = useState(null);
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [whatsAppQueue, setWhatsAppQueue] = useState([]);
 
   // Custom Alert Modal state
   const [alertModal, setAlertModal] = useState({
@@ -225,13 +235,21 @@ export const MemberManagementScreen = () => {
       }
     } catch (err) {
       const errData = err.response?.data;
-      if (errData?.errorType === 'DUPLICATE_PHONE') {
+      if ((errData?.errorType === 'DUPLICATE_PHONE' || errData?.errorType === 'DUPLICATE_EMAIL') && errData?.existingMember) {
+        const existing = errData.existingMember;
         showAlert({
           type: 'warning',
-          title: 'Number Already Exists',
-          message: errData.message || 'Number already exists, use a different number',
-          existingMember: errData.existingMember,
-          confirmText: 'Change Number'
+          title: errData.errorType === 'DUPLICATE_EMAIL' ? 'Email Already Registered' : 'Number Already Exists',
+          message: errData.message || 'This member is already registered. Would you like to renew / assign a new plan to them?',
+          existingMember: existing,
+          confirmText: 'Renew Existing Member',
+          cancelText: 'Change Details',
+          onConfirm: () => {
+            closeAlert();
+            setIsAddModalOpen(false);
+            setMemberToRenew(existing);
+            setIsRenewModalOpen(true);
+          }
         });
       } else {
         showAlert({
@@ -241,6 +259,81 @@ export const MemberManagementScreen = () => {
           confirmText: 'Close'
         });
       }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Handle Renew / Assign New Plan to Existing Member
+  const handleRenewMember = async (memberId, renewData) => {
+    setIsSubmitting(true);
+    try {
+      const { openWhatsApp, ...payload } = renewData;
+      const res = await apiClient.post(`/members/${memberId}/renew`, payload);
+      const renewed = res.data?.data || res.data;
+
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === memberId
+            ? { ...renewed, planCount: (m.planCount || 1) + 1 }
+            : m
+        )
+      );
+      setIsRenewModalOpen(false);
+      setMemberToRenew(null);
+
+      const emailNote = renewed.email && renewed.emailStatus === 'sent'
+        ? ` and confirmation email sent to ${renewed.email}`
+        : '';
+      showToast(`Plan renewed for ${renewed.name}${emailNote}!`, 'success');
+
+      if (openWhatsApp && renewed.phone) {
+        const digits = String(renewed.phone).replace(/\D/g, '');
+        const cleanPhone = digits.length === 10 ? `91${digits}` : digits;
+        const gymName = renewed.gymName || 'FiftyFifty Gym';
+        const idNo = renewed.customMemberId || renewed.id;
+        const receiptNo = renewed.receiptNumber || renewed.receipt?.receiptNumber || idNo;
+
+        let loginUrl = renewed.loginUrl;
+        if (loginUrl) {
+          loginUrl = loginUrl.replace(/^https?:\/\/[^\/]+/, 'https://leopardxgyms.vercel.app');
+        }
+
+        const msgLines = [
+          `🔄 *MEMBERSHIP RENEWED — ${gymName.toUpperCase()}*`,
+          ``,
+          `Hello *${renewed.name}*,`,
+          `Your gym membership has been renewed! Here are your updated plan details:`,
+          ``,
+          `📋 *UPDATED MEMBERSHIP SUMMARY:*`,
+          `• *Member ID:* ${idNo}`,
+          `• *Receipt #:* ${receiptNo}`,
+          `• *New Plan:* ${renewed.plan || payload.plan}`,
+          `• *Duration:* ${renewed.durationMonths || payload.durationMonths} Month(s)`,
+          `• *Start Date:* ${formatExcelDate(renewed.joinDate || payload.startDate)}`,
+          `• *Expiry Date:* ${formatExcelDate(renewed.expiryDate || payload.expiryDate)}`,
+          ``,
+          `💰 *PAYMENT DETAILS:*`,
+          `• *Total Fee:* ₹${renewed.totalAmount ?? payload.totalAmount}`,
+          `• *Amount Paid:* ₹${renewed.paidAmount ?? payload.paidAmount}`,
+          `• *Balance Due:* ₹${renewed.balanceAmount ?? payload.balanceAmount}`
+        ];
+
+        if (loginUrl) {
+          msgLines.push(``, `📲 *Member Login Portal:*`, `${loginUrl}`);
+        }
+        msgLines.push(``, `Thank you for staying with *${gymName}*! 💪🔥`);
+
+        const waText = encodeURIComponent(msgLines.join('\n'));
+        window.open(`https://web.whatsapp.com/send?phone=${cleanPhone}&text=${waText}`, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      showAlert({
+        type: 'danger',
+        title: 'Renewal Failed',
+        message: err.response?.data?.message || err.message || 'Failed to renew membership plan',
+        confirmText: 'Close'
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -319,7 +412,7 @@ export const MemberManagementScreen = () => {
   };
 
   // Open Membership Receipt Modal
-  const handleOpenReceiptModal = async (member) => {
+  const handleOpenReceiptModal = async (member, targetReceiptNumber = null) => {
     setReceiptMember(member);
     setIsReceiptModalOpen(true);
     setReceiptLoading(true);
@@ -337,7 +430,10 @@ export const MemberManagementScreen = () => {
       }
       setMemberReceipts(receipts);
       if (receipts.length > 0) {
-        setSelectedReceipt(receipts[0]);
+        const matched = targetReceiptNumber
+          ? receipts.find((r) => String(r.receiptNumber) === String(targetReceiptNumber))
+          : null;
+        setSelectedReceipt(matched || receipts[0]);
       }
     } catch (err) {
       console.error('Failed to load member receipts:', err);
@@ -498,11 +594,50 @@ export const MemberManagementScreen = () => {
 
       const matchStatus =
         statusFilter === 'ALL' ||
-        (m.status && m.status.toUpperCase() === statusFilter.toUpperCase());
+        (statusFilter === 'BALANCE_DUE'
+          ? parseFloat(m.balanceAmount || 0) > 0
+          : statusFilter === 'EXPIRING_SOON'
+            ? detectReminderContext(m).isExpiringSoon
+            : statusFilter === 'EXPIRED'
+              ? detectReminderContext(m).isExpired
+              : (m.status && m.status.toUpperCase() === statusFilter.toUpperCase()));
 
       return matchSearch && matchStatus;
     });
   }, [members, searchTerm, statusFilter]);
+
+  const filterCounts = useMemo(() => {
+    let expiringSoon = 0;
+    let expired = 0;
+    let balanceDue = 0;
+    for (const m of members) {
+      const ctx = detectReminderContext(m);
+      if (ctx.isExpiringSoon) expiringSoon++;
+      if (ctx.isExpired) expired++;
+      if (ctx.hasBalanceDue) balanceDue++;
+    }
+    return { all: members.length, expiringSoon, expired, balanceDue };
+  }, [members]);
+
+  const handleSendWhatsAppSingle = (member) => {
+    const res = openWhatsAppReminder(member, gymName);
+    if (!res.ok) {
+      showToast(res.error || 'Valid 10-digit phone number required', 'warning');
+    } else {
+      showToast(`Opening WhatsApp chat for ${member.name}...`, 'success');
+    }
+  };
+
+  const handleBulkWhatsApp = () => {
+    const selectedList = members.filter((m) => selectedMemberIds.has(m.id));
+    if (selectedList.length === 0) return;
+    if (selectedList.length === 1) {
+      handleSendWhatsAppSingle(selectedList[0]);
+      return;
+    }
+    setWhatsAppQueue(selectedList);
+    setIsWhatsAppModalOpen(true);
+  };
 
   const isAllSelected = useMemo(() => {
     if (filteredMembers.length === 0) return false;
@@ -581,6 +716,11 @@ export const MemberManagementScreen = () => {
       onSelectMember: (m) => setSelectedMember(m),
       onOpenReceipt: handleOpenReceiptModal,
       onResendInvitation: handleResendInvitation,
+      onRenewMember: (m) => {
+        setMemberToRenew(m);
+        setIsRenewModalOpen(true);
+      },
+      onSendWhatsApp: handleSendWhatsAppSingle,
       onEditMember: (m) => {
         setMemberToEdit(m);
         setIsEditModalOpen(true);
@@ -713,8 +853,9 @@ export const MemberManagementScreen = () => {
             >
               <option value="ALL">All Statuses</option>
               <option value="ACTIVE">Active</option>
-              <option value="EXPIRING_SOON">Expiring Soon</option>
+              <option value="EXPIRING_SOON">Expiring in 5 Days</option>
               <option value="EXPIRED">Expired</option>
+              <option value="BALANCE_DUE">Balance Due</option>
             </select>
           </div>
 
@@ -730,6 +871,37 @@ export const MemberManagementScreen = () => {
             Showing {filteredMembers.length} {filteredMembers.length === 1 ? 'member' : 'members'}
           </span>
         </div>
+      </div>
+
+      {/* Quick Reminder Filter Pills */}
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: -10 }}>
+        {[
+          { key: 'ALL', label: `All (${filterCounts.all})` },
+          { key: 'EXPIRING_SOON', label: `Expiring in 5 Days (${filterCounts.expiringSoon})` },
+          { key: 'EXPIRED', label: `Expired (${filterCounts.expired})` },
+          { key: 'BALANCE_DUE', label: `Balance Due (${filterCounts.balanceDue})` }
+        ].map((pill) => {
+          const isActive = statusFilter === pill.key;
+          return (
+            <button
+              key={pill.key}
+              type="button"
+              onClick={() => setStatusFilter(pill.key)}
+              style={{
+                padding: '6px 14px',
+                borderRadius: 20,
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                border: isActive ? '1px solid var(--brand-primary)' : '1px solid var(--border-subtle)',
+                background: isActive ? 'rgba(255, 107, 0, 0.12)' : 'var(--bg-surface)',
+                color: isActive ? 'var(--brand-primary)' : 'var(--text-secondary)'
+              }}
+            >
+              {pill.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Bulk Action Bar (when rows are selected) */}
@@ -762,6 +934,24 @@ export const MemberManagementScreen = () => {
               disabled={isDeleting}
             >
               Deselect All
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleBulkWhatsApp}
+              disabled={isDeleting}
+              style={{
+                background: '#16A34A',
+                color: '#fff',
+                border: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontWeight: 600
+              }}
+            >
+              <MessageCircle size={14} />
+              <span>WhatsApp Reminder ({selectedMemberIds.size})</span>
             </button>
             <button
               type="button"
@@ -850,13 +1040,31 @@ export const MemberManagementScreen = () => {
 
       {/* 3. Member Profile View Modal */}
       <MemberProfileModal
-        isOpen={Boolean(selectedMember && !isEditModalOpen)}
+        isOpen={Boolean(selectedMember && !isEditModalOpen && !isRenewModalOpen)}
         onClose={() => setSelectedMember(null)}
         member={selectedMember}
         onOpenReceipt={handleOpenReceiptModal}
         onResendInvitation={handleResendInvitation}
+        onRenewPlan={(m) => {
+          setMemberToRenew(m);
+          setIsRenewModalOpen(true);
+        }}
+        onSendWhatsApp={handleSendWhatsAppSingle}
         isResending={resendingId === selectedMember?.id}
         renderInvitationBadge={renderInvitationBadge}
+      />
+
+      {/* 3b. Renew / Assign New Plan Modal */}
+      <RenewPlanModal
+        isOpen={isRenewModalOpen}
+        onClose={() => {
+          setIsRenewModalOpen(false);
+          setMemberToRenew(null);
+        }}
+        onSubmit={handleRenewMember}
+        member={memberToRenew}
+        isSubmitting={isSubmitting}
+        plans={plans}
       />
 
       {/* 4. Receipt Viewer Modal */}
@@ -894,6 +1102,14 @@ export const MemberManagementScreen = () => {
         onSuccess={() => {
           fetchMembers();
         }}
+      />
+
+      {/* 7. WhatsApp Reminder Queue Modal (for multiple selected members) */}
+      <WhatsAppReminderModal
+        isOpen={isWhatsAppModalOpen}
+        onClose={() => setIsWhatsAppModalOpen(false)}
+        members={whatsAppQueue}
+        gymName={gymName}
       />
     </div>
   );

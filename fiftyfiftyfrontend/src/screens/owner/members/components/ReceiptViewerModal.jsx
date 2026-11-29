@@ -266,7 +266,7 @@ export const ReceiptViewerModal = ({
                 <div>
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Membership Validity</span>
                   <div style={{ fontWeight: 500, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {formatDate(receiptMember?.joinDate || selectedReceipt.issuedDate)} → {formatDate(receiptMember?.expiryDate || '—')}
+                    {formatDate(selectedReceipt.joinDate || receiptMember?.joinDate || selectedReceipt.issuedDate)} → {formatDate(selectedReceipt.expiryDate || receiptMember?.expiryDate || '—')}
                   </div>
                 </div>
 

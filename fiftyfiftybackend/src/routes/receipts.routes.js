@@ -70,14 +70,15 @@ const verifyReceiptAccess = async (req, receiptId) => {
       r.created_at AS "createdAt",
       m.full_name AS "memberName", m.email AS "memberEmail", m.phone AS "memberPhone",
       m.slug AS "memberSlug",
-      TO_CHAR(m.join_date, 'YYYY-MM-DD') AS "joinDate",
-      TO_CHAR(m.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+      TO_CHAR(COALESCE(r.join_date, s.start_date, m.join_date), 'YYYY-MM-DD') AS "joinDate",
+      TO_CHAR(COALESCE(r.expiry_date, s.end_date, m.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
       g.name AS "gymName", g.logo_url AS "gymLogoUrl", g.slug AS "gymSlug",
       g.address AS "gymAddress", g.city AS "gymCity", g.state AS "gymState", g.postal_code AS "gymPostalCode",
       g.phone AS "gymPhone", g.email AS "gymEmail"
     FROM membership_receipts r
     JOIN members m ON m.id = r.member_id
     JOIN gyms g ON g.id = r.gym_id
+    LEFT JOIN member_subscriptions s ON s.id = r.membership_subscription_id
     WHERE r.id = $1 OR r.receipt_number = $1
     LIMIT 1;
   `, [receiptId]);
@@ -159,6 +160,8 @@ router.get('/member/:memberId', authenticate, async (req, res, next) => {
         r.plan_name AS "planName", r.amount, r.payment_status AS "paymentStatus",
         r.receipt_type AS "receiptType", r.storage_path AS "storagePath",
         TO_CHAR(r.issued_date, 'YYYY-MM-DD') AS "issuedDate",
+        TO_CHAR(COALESCE(r.join_date, s.start_date, m.join_date), 'YYYY-MM-DD') AS "joinDate",
+        TO_CHAR(COALESCE(r.expiry_date, s.end_date, m.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
         r.payment_reference AS "paymentReference", r.payment_mode AS "paymentMode",
         r.created_at AS "createdAt",
         m.full_name AS "memberName", m.email AS "memberEmail",
@@ -166,6 +169,7 @@ router.get('/member/:memberId', authenticate, async (req, res, next) => {
       FROM membership_receipts r
       JOIN members m ON m.id = r.member_id
       JOIN gyms g ON g.id = r.gym_id
+      LEFT JOIN member_subscriptions s ON s.id = r.membership_subscription_id
       WHERE r.member_id = $1
       ORDER BY r.created_at DESC;
     `, [memberId]);

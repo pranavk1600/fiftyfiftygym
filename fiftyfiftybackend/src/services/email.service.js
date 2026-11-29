@@ -1023,6 +1023,217 @@ Attachment: ${receiptNumber}.pdf
 };
 
 /**
+ * Renders HTML email for an existing member's plan renewal / new plan assignment.
+ */
+export const renderMemberRenewalHtml = ({
+  gymName = 'LeopardxGyms',
+  gymLogoUrl,
+  memberName = 'Member',
+  idNo,
+  planName,
+  durationMonths = 1,
+  startDate,
+  expiryDate,
+  totalAmount = 0,
+  paidAmount = 0,
+  balanceAmount = 0,
+  loginUrl,
+  receiptNumber
+}) => {
+  const safeLoginUrl = sanitizeEmailUrl(loginUrl);
+  const brandOrange = '#FF6B00';
+  const logoHtml = gymLogoUrl
+    ? `<img src="${gymLogoUrl}" alt="${gymName}" style="max-height: 48px; max-width: 180px; object-fit: contain; margin-bottom: 12px; display: block;" />`
+    : `<div style="font-size: 22px; font-weight: 800; color: #FFFFFF; letter-spacing: -0.02em; margin-bottom: 12px;">${gymName}</div>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Membership Renewed – ${gymName}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #080B12; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #F8FAFC;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #080B12; padding: 40px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width: 580px; background-color: #111827; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.08); overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.5);">
+          <tr><td height="4" style="background: linear-gradient(90deg, #FF6B00 0%, #FF8533 100%);"></td></tr>
+          <tr>
+            <td style="padding: 36px 36px 20px;">
+              ${logoHtml}
+              <div style="display: inline-block; background: rgba(16, 185, 129, 0.14); color: #10B981; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; padding: 4px 10px; border-radius: 20px; margin-bottom: 14px;">
+                MEMBERSHIP RENEWED
+              </div>
+              <h1 style="margin: 0 0 10px; font-size: 22px; font-weight: 700; color: #FFFFFF; line-height: 1.3;">
+                Welcome back, ${memberName}! 💪
+              </h1>
+              <p style="margin: 0; font-size: 14px; color: #94A3B8; line-height: 1.6;">
+                Your new membership plan at <strong>${gymName}</strong> is now active. Below is your updated membership summary.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 0 36px 24px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 18px;">
+                <tr>
+                  <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Member ID:</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FFFFFF; text-align: right;">#${idNo || 'N/A'}</td>
+                </tr>
+                ${receiptNumber ? `<tr>
+                  <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Receipt Number:</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FF8533; text-align: right;">#${receiptNumber}</td>
+                </tr>` : ''}
+                <tr>
+                  <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">New Plan:</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: ${brandOrange}; text-align: right;">${planName} (${durationMonths} Month${durationMonths > 1 ? 's' : ''})</td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Validity Period:</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FFFFFF; text-align: right;">${startDate || '—'} → ${expiryDate || '—'}</td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Total Fee:</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FFFFFF; text-align: right;">Rs. ${parseFloat(totalAmount || 0).toFixed(2)}</td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Amount Paid:</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 700; color: #10B981; text-align: right;">Rs. ${parseFloat(paidAmount || 0).toFixed(2)}</td>
+                </tr>
+                <tr>
+                  <td style="font-size: 13px; color: #94A3B8;">Balance Due:</td>
+                  <td style="font-size: 13px; font-weight: 700; color: ${parseFloat(balanceAmount || 0) > 0 ? '#F59E0B' : '#10B981'}; text-align: right;">Rs. ${parseFloat(balanceAmount || 0).toFixed(2)}</td>
+                </tr>
+              </table>
+              ${receiptNumber ? `<div style="margin-top: 16px; padding: 12px 14px; background: rgba(255, 107, 0, 0.08); border-radius: 8px; font-size: 12px; color: #FF8533;">
+                📎 <strong>Attachment Included:</strong> Your official PDF receipt (<code>${receiptNumber}.pdf</code>) is attached to this email.
+              </div>` : ''}
+            </td>
+          </tr>
+          ${safeLoginUrl ? `<tr>
+            <td style="padding: 0 36px 28px; text-align: center;">
+              <a href="${safeLoginUrl}" target="_blank" style="display: inline-block; background-color: #FF6B00; color: #FFFFFF; font-size: 14px; font-weight: 700; text-decoration: none; padding: 12px 28px; border-radius: 10px;">
+                View Member Portal &rarr;
+              </a>
+            </td>
+          </tr>` : ''}
+          <tr>
+            <td style="background-color: #0D1322; padding: 18px 36px; border-top: 1px solid rgba(255, 255, 255, 0.04); font-size: 11px; color: #64748B; text-align: center;">
+              &copy; ${new Date().getFullYear()} ${gymName} &bull; Powered by FiftyFifty Gym Software
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+};
+
+export const renderMemberRenewalText = ({
+  gymName = 'LeopardxGyms',
+  memberName = 'Member',
+  idNo,
+  planName,
+  durationMonths = 1,
+  startDate,
+  expiryDate,
+  totalAmount = 0,
+  paidAmount = 0,
+  balanceAmount = 0,
+  loginUrl,
+  receiptNumber
+}) => {
+  const safeLoginUrl = sanitizeEmailUrl(loginUrl);
+  return `MEMBERSHIP RENEWED — ${gymName.toUpperCase()}
+
+Hello ${memberName},
+
+Your new membership plan at ${gymName} is now active!
+
+Member ID: #${idNo || 'N/A'}
+${receiptNumber ? `Receipt Number: #${receiptNumber}\n` : ''}New Plan: ${planName} (${durationMonths} Month${durationMonths > 1 ? 's' : ''})
+Validity: ${startDate || 'N/A'} to ${expiryDate || 'N/A'}
+Total Fee: Rs. ${parseFloat(totalAmount || 0).toFixed(2)}
+Amount Paid: Rs. ${parseFloat(paidAmount || 0).toFixed(2)}
+Balance Due: Rs. ${parseFloat(balanceAmount || 0).toFixed(2)}
+${safeLoginUrl ? `\nMember Portal: ${safeLoginUrl}\n` : ''}
+© ${new Date().getFullYear()} ${gymName} • FiftyFifty Gym Management Software`;
+};
+
+/**
+ * Sends a renewal / new plan confirmation email with PDF receipt attachment.
+ */
+export const sendMemberRenewalEmail = async ({
+  to,
+  gymName = 'LeopardxGyms',
+  gymLogoUrl,
+  memberName = 'Member',
+  idNo,
+  planName,
+  durationMonths = 1,
+  startDate,
+  expiryDate,
+  totalAmount = 0,
+  paidAmount = 0,
+  balanceAmount = 0,
+  loginUrl,
+  receiptPdfBuffer,
+  receiptNumber
+}) => {
+  if (!to || !String(to).trim()) {
+    return { success: false, status: 'skipped', message: 'No recipient email address provided.' };
+  }
+  const resolvedGymName = gymName || 'LeopardxGyms';
+  const subject = `Membership Renewed: ${planName} – ${resolvedGymName}`;
+  const htmlContent = renderMemberRenewalHtml({
+    gymName: resolvedGymName,
+    gymLogoUrl,
+    memberName,
+    idNo,
+    planName,
+    durationMonths,
+    startDate,
+    expiryDate,
+    totalAmount,
+    paidAmount,
+    balanceAmount,
+    loginUrl,
+    receiptNumber
+  });
+  const textContent = renderMemberRenewalText({
+    gymName: resolvedGymName,
+    memberName,
+    idNo,
+    planName,
+    durationMonths,
+    startDate,
+    expiryDate,
+    totalAmount,
+    paidAmount,
+    balanceAmount,
+    loginUrl,
+    receiptNumber
+  });
+
+  const attachments = receiptPdfBuffer && Buffer.isBuffer(receiptPdfBuffer) && receiptPdfBuffer.length > 0 && receiptNumber ? [
+    {
+      name: `${String(receiptNumber).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+      content: receiptPdfBuffer.toString('base64')
+    }
+  ] : undefined;
+
+  return sendEmail({
+    to: String(to).trim().toLowerCase(),
+    subject,
+    htmlContent,
+    textContent,
+    recipientName: memberName,
+    attachments
+  });
+};
+
+/**
  * Generates branded HTML email for Member Password Reset.
  */
 export const renderMemberPasswordResetHtml = ({
@@ -1458,6 +1669,9 @@ export default {
   sendMemberInvitationEmail,
   renderMemberInvitationHtml,
   renderMemberInvitationText,
+  sendMemberRenewalEmail,
+  renderMemberRenewalHtml,
+  renderMemberRenewalText,
   sendMemberReceiptEmail,
   sendMemberPasswordResetEmail,
   renderMemberPasswordResetHtml,

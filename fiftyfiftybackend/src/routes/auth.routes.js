@@ -411,7 +411,7 @@ const executeMemberLogin = async (req, res, next) => {
         return ApiResponse.error(res, 'Your gym branch is currently inactive. Please contact support.', 403);
       }
 
-      if (row.status !== 'active') {
+      if (['inactive', 'suspended', 'deleted'].includes(String(row.status || '').toLowerCase())) {
         return ApiResponse.error(res, 'Your Member account is inactive. Please contact your gym administrator.', 403);
       }
 

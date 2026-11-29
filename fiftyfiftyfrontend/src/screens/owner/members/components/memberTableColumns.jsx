@@ -1,7 +1,8 @@
 import React from 'react';
-import { Eye, FileText, Send, RefreshCw, Edit2, Trash2 } from 'lucide-react';
+import { Eye, FileText, Send, RefreshCw, Edit2, Trash2, RotateCcw, MessageCircle } from 'lucide-react';
 import { formatCurrency, formatExcelDate } from '../../../../shared/utils/formatters';
 import { Badge } from '../../../../shared/components/Badge/Badge';
+import { detectReminderContext } from '../../../../shared/utils/whatsappReminder';
 
 /**
  * Builds the complete columns configuration for the Member Table.
@@ -13,6 +14,8 @@ export const getMemberColumns = ({
   onSelectMember,
   onOpenReceipt,
   onResendInvitation,
+  onRenewMember,
+  onSendWhatsApp,
   onEditMember,
   onDeleteMember,
   resendingId,
@@ -24,41 +27,6 @@ export const getMemberColumns = ({
   isIndeterminate
 }) => {
   return [
-    // -------------------------------------------------------------
-    // SELECTION COLUMN
-    // -------------------------------------------------------------
-    {
-      header: (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <input
-            type="checkbox"
-            className="member-select-checkbox"
-            checked={Boolean(isAllSelected)}
-            ref={(el) => {
-              if (el) el.indeterminate = Boolean(isIndeterminate);
-            }}
-            onChange={onToggleSelectAll}
-            title={isAllSelected ? 'Deselect All' : 'Select All'}
-            style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--brand-primary, #FF6B00)' }}
-          />
-        </div>
-      ),
-      key: 'select',
-      width: '45px',
-      render: (m) => (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <input
-            type="checkbox"
-            className="member-select-checkbox"
-            checked={selectedIds ? selectedIds.has(m.id) : false}
-            onChange={() => onToggleSelectRow && onToggleSelectRow(m.id)}
-            title={`Select ${m.name}`}
-            style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--brand-primary, #FF6B00)' }}
-          />
-        </div>
-      )
-    },
-
     // -------------------------------------------------------------
     // EXCEL SHEET COLUMNS (1 - 11)
     // -------------------------------------------------------------
@@ -135,9 +103,26 @@ export const getMemberColumns = ({
       key: 'membershipType',
       width: '160px',
       render: (m) => (
-        <span className="badge-excel-type">
-          {m.membershipType || m.plan || 'Gym + cardio'}
-        </span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span className="badge-excel-type">
+            {m.membershipType || m.plan || 'Gym + cardio'}
+          </span>
+          {m.planCount > 1 && (
+            <span
+              title={`${m.planCount} plans in history — click Profile to view`}
+              style={{
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                padding: '1px 6px',
+                borderRadius: 10,
+                background: 'rgba(255, 107, 0, 0.14)',
+                color: 'var(--brand-primary)'
+              }}
+            >
+              {m.planCount}x
+            </span>
+          )}
+        </div>
       )
     },
     {
@@ -233,8 +218,11 @@ export const getMemberColumns = ({
     {
       header: 'Actions',
       key: 'actions',
-      width: '245px',
-      render: (m) => (
+      width: '295px',
+      render: (m) => {
+        const waCtx = detectReminderContext(m);
+        const needsReminder = waCtx.isExpired || waCtx.isExpiringSoon || waCtx.hasBalanceDue;
+        return (
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
           <button
             type="button"
@@ -244,6 +232,24 @@ export const getMemberColumns = ({
           >
             <Eye size={13} />
             <span>Profile</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onSendWhatsApp && onSendWhatsApp(m)}
+            title={`WhatsApp: ${waCtx.label}`}
+            style={
+              needsReminder
+                ? {
+                    color: '#15803D',
+                    borderColor: 'rgba(22, 163, 74, 0.45)',
+                    background: 'rgba(22, 163, 74, 0.1)',
+                    fontWeight: 600
+                  }
+                : { color: '#16A34A', borderColor: 'rgba(22, 163, 74, 0.25)' }
+            }
+          >
+            <MessageCircle size={13} />
           </button>
           <button
             type="button"
@@ -278,8 +284,27 @@ export const getMemberColumns = ({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
+            onClick={() => onRenewMember && onRenewMember(m)}
+            title="Renew / Assign New Plan"
+            style={
+              m.status === 'expired' || m.status === 'expiring_soon'
+                ? {
+                    background: 'var(--brand-primary)',
+                    color: '#fff',
+                    borderColor: 'var(--brand-primary)',
+                    fontWeight: 600
+                  }
+                : { color: '#10B981', borderColor: 'rgba(16, 185, 129, 0.35)' }
+            }
+          >
+            <RotateCcw size={13} />
+            <span>Renew</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
             onClick={() => onEditMember(m)}
-            title="Edit Member / Renew"
+            title="Edit Member Details"
           >
             <Edit2 size={13} />
           </button>
@@ -293,7 +318,8 @@ export const getMemberColumns = ({
             <Trash2 size={13} />
           </button>
         </div>
-      )
+        );
+      }
     }
   ];
 };

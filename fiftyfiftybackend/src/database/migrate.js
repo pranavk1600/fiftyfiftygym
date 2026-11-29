@@ -37,43 +37,51 @@ export const runMigrations = async () => {
     await db.query(schemaSql);
     console.log('[Migration] Schema tables and indices ensured successfully.');
 
-    // 2. Safe non-destructive backup table for users before modifications
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS legacy_users_backup (
-        id VARCHAR(50) PRIMARY KEY,
-        email VARCHAR(255),
-        password_hash VARCHAR(255),
-        full_name VARCHAR(255),
-        role VARCHAR(50),
-        gym_id VARCHAR(50),
-        status VARCHAR(50),
-        must_change_password BOOLEAN,
-        invitation_status VARCHAR(50),
-        invitation_sent_at TIMESTAMP WITH TIME ZONE,
-        last_login_at TIMESTAMP WITH TIME ZONE,
-        created_at TIMESTAMP WITH TIME ZONE,
-        updated_at TIMESTAMP WITH TIME ZONE,
-        backed_up_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-      );
-
-      INSERT INTO legacy_users_backup (
-        id, email, password_hash, full_name, role, gym_id, status,
-        must_change_password, invitation_status, invitation_sent_at,
-        last_login_at, created_at, updated_at
-      )
-      SELECT 
-        id, email, password_hash, full_name, role, gym_id, status,
-        must_change_password, invitation_status, invitation_sent_at,
-        last_login_at, created_at, updated_at
-      FROM users
-      ON CONFLICT (id) DO NOTHING;
+    // 2. Safe non-destructive backup table for users before modifications (only if legacy users table has password_hash)
+    const hasLegacyUsersCols = await db.query(`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'
+      LIMIT 1
     `);
+
+    if (hasLegacyUsersCols.rows.length > 0) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS legacy_users_backup (
+          id VARCHAR(50) PRIMARY KEY,
+          email VARCHAR(255),
+          password_hash VARCHAR(255),
+          full_name VARCHAR(255),
+          role VARCHAR(50),
+          gym_id VARCHAR(50),
+          status VARCHAR(50),
+          must_change_password BOOLEAN,
+          invitation_status VARCHAR(50),
+          invitation_sent_at TIMESTAMP WITH TIME ZONE,
+          last_login_at TIMESTAMP WITH TIME ZONE,
+          created_at TIMESTAMP WITH TIME ZONE,
+          updated_at TIMESTAMP WITH TIME ZONE,
+          backed_up_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+
+        INSERT INTO legacy_users_backup (
+          id, email, password_hash, full_name, role, gym_id, status,
+          must_change_password, invitation_status, invitation_sent_at,
+          last_login_at, created_at, updated_at
+        )
+        SELECT 
+          id::text, email, password_hash, full_name, role, gym_id, status,
+          must_change_password, invitation_status, invitation_sent_at,
+          last_login_at, created_at, updated_at
+        FROM users
+        ON CONFLICT (id) DO NOTHING;
+      `);
+    }
 
     // 3. Migrate Super Admin account into separate super_admins table
     const superadminEmail = (process.env.SUPERADMIN_EMAIL || '').toLowerCase().trim();
 
     // Check if superadmin is in legacy users table to preserve existing password hash
-    const userSuperAdmin = superadminEmail ? await db.query(
+    const userSuperAdmin = (superadminEmail && hasLegacyUsersCols.rows.length > 0) ? await db.query(
       'SELECT id, email, password_hash, full_name, role, status, last_login_at, created_at, updated_at FROM users WHERE LOWER(email) = $1 LIMIT 1',
       [superadminEmail]
     ) : { rows: [] };
@@ -124,11 +132,11 @@ export const runMigrations = async () => {
     }
 
     // 4. Migrate Gym Owner accounts into gym_owners table
-    const legacyOwners = await db.query(`
+    const legacyOwners = hasLegacyUsersCols.rows.length > 0 ? await db.query(`
       SELECT id, email, password_hash, full_name, role, gym_id, status, must_change_password, invitation_status, invitation_sent_at, last_login_at, created_at, updated_at
       FROM users
       WHERE role = 'GYM_OWNER'
-    `);
+    `) : { rows: [] };
 
     for (const owner of legacyOwners.rows) {
       const normalizedOwnerEmail = owner.email.toLowerCase().trim();
@@ -190,6 +198,65 @@ export const runMigrations = async () => {
       }
     } catch (_slugErr) {
       console.warn('[Migration] Note: Gym slug backfill skipped or column pending:', _slugErr.message);
+    }
+
+    // 7. Backfill first_join_date and initial member_subscriptions history for existing members
+    try {
+      await db.query(`
+        UPDATE members
+        SET first_join_date = join_date
+        WHERE first_join_date IS NULL AND join_date IS NOT NULL;
+      `);
+
+      await db.query(`
+        INSERT INTO member_subscriptions (
+          member_id, plan_id, gym_id, plan_name, membership_type, duration_months,
+          payment_date, start_date, end_date, total_amount, amount_paid, balance_amount,
+          receipt_number, action_type, status, created_at
+        )
+        SELECT
+          m.id,
+          m.current_plan_id,
+          m.gym_id,
+          COALESCE(m.current_plan_name, m.membership_type, 'Standard Membership'),
+          COALESCE(m.membership_type, m.current_plan_name, 'Gym + Cardio'),
+          COALESCE(m.duration_months, 1),
+          COALESCE(m.payment_date, m.join_date),
+          COALESCE(m.join_date, CURRENT_DATE),
+          COALESCE(m.expiry_date, m.join_date, CURRENT_DATE),
+          COALESCE(m.total_amount, 0),
+          COALESCE(m.paid_amount, 0),
+          COALESCE(m.balance_amount, 0),
+          m.receipt_number,
+          'NEW',
+          CASE
+            WHEN m.expiry_date IS NOT NULL AND m.expiry_date < CURRENT_DATE THEN 'EXPIRED'
+            WHEN LOWER(COALESCE(m.status, 'active')) = 'expired' THEN 'EXPIRED'
+            ELSE 'ACTIVE'
+          END,
+          COALESCE(m.created_at, CURRENT_TIMESTAMP)
+        FROM members m
+        WHERE NOT EXISTS (
+          SELECT 1 FROM member_subscriptions s WHERE s.member_id = m.id
+        );
+      `);
+
+      // Link existing membership_receipts without subscription_id to matching member_subscriptions
+      await db.query(`
+        UPDATE membership_receipts r
+        SET membership_subscription_id = s.id,
+            join_date = COALESCE(r.join_date, s.start_date),
+            expiry_date = COALESCE(r.expiry_date, s.end_date)
+        FROM member_subscriptions s
+        WHERE r.member_id = s.member_id
+          AND r.membership_subscription_id IS NULL
+          AND (r.receipt_number = s.receipt_number OR s.id = (
+            SELECT id FROM member_subscriptions s2 WHERE s2.member_id = r.member_id ORDER BY s2.created_at DESC LIMIT 1
+          ));
+      `);
+      console.log('[Migration] Backfilled first_join_date, member_subscriptions history, and receipt links.');
+    } catch (subBackfillErr) {
+      console.warn('[Migration] Note: Subscription history backfill skipped:', subBackfillErr.message);
     }
 
     return { success: true, health };

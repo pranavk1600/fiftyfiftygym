@@ -69,16 +69,23 @@ router.post('/check-in', async (req, res, next) => {
     let resolvedMemberId = memberId || null;
     let resolvedPhone = phone || null;
     let resolvedPlan = plan || 'Active Member';
+    let membershipWarning = null;
 
     try {
       const memberLookup = await db.query(
-        'SELECT id, phone, current_plan_name FROM members WHERE gym_id = $1 AND (LOWER(full_name) = $2 OR phone = $3) LIMIT 1',
+        'SELECT id, phone, current_plan_name, status, expiry_date FROM members WHERE gym_id = $1 AND (LOWER(full_name) = $2 OR phone = $3) LIMIT 1',
         [gymId, memberName.trim().toLowerCase(), phone || '']
       );
       if (memberLookup.rows.length > 0) {
-        resolvedMemberId = memberLookup.rows[0].id;
-        resolvedPhone = memberLookup.rows[0].phone;
-        resolvedPlan = memberLookup.rows[0].current_plan_name || resolvedPlan;
+        const matched = memberLookup.rows[0];
+        resolvedMemberId = matched.id;
+        resolvedPhone = matched.phone;
+        resolvedPlan = matched.current_plan_name || resolvedPlan;
+        const expiryStr = matched.expiry_date ? String(matched.expiry_date).split('T')[0] : null;
+        const todayStr = new Date().toISOString().split('T')[0];
+        if (String(matched.status || '').toLowerCase() === 'expired' || (expiryStr && expiryStr < todayStr)) {
+          membershipWarning = 'Member plan is expired. Please prompt member to renew.';
+        }
       }
     } catch (_lookupErr) {}
 
@@ -103,7 +110,12 @@ router.post('/check-in', async (req, res, next) => {
       await db.query('UPDATE members SET total_visits = COALESCE(total_visits, 0) + 1 WHERE id = $1', [resolvedMemberId]).catch(() => {});
     }
 
-    return ApiResponse.success(res, result.rows[0], 'Check-in recorded in database', 201);
+    return ApiResponse.success(
+      res,
+      { ...result.rows[0], ...(membershipWarning ? { membershipWarning } : {}) },
+      membershipWarning ? `Check-in recorded (${membershipWarning})` : 'Check-in recorded in database',
+      201
+    );
   } catch (error) {
     next(error);
   }

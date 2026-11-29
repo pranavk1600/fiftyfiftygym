@@ -3,6 +3,7 @@ import db from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { optionalAuthenticate } from '../middlewares/auth.middleware.js';
 import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { syncExpiredStatusesForGym } from '../services/member.service.js';
 
 const router = Router();
 
@@ -60,6 +61,8 @@ const getDashboardData = async (req, res, next) => {
     }
 
     try {
+      await syncExpiredStatusesForGym(gymId);
+
       // 1. KPI Counts
       const statsRes = await db.query(`
         SELECT 
@@ -68,7 +71,7 @@ const getDashboardData = async (req, res, next) => {
           (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND status = 'expired') AS expired_members,
           (SELECT COUNT(*) FROM attendance WHERE gym_id = $1 AND date = CURRENT_DATE) AS today_attendance,
           (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE gym_id = $1 AND date >= DATE_TRUNC('month', CURRENT_DATE)) AS monthly_collections,
-          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '7 days')) AS expiring_soon_count
+          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '5 days')) AS expiring_soon_count
       `, [gymId]);
 
       // 2. Recent Check-ins for Today
@@ -80,12 +83,12 @@ const getDashboardData = async (req, res, next) => {
         LIMIT 5
       `, [gymId]);
 
-      // 3. Expiring Memberships in next 7 days
+      // 3. Expiring Memberships in next 5 days
       const expiringRes = await db.query(`
         SELECT id, full_name AS name, phone, current_plan_name AS plan,
                (expiry_date - CURRENT_DATE) AS "daysLeft"
         FROM members
-        WHERE gym_id = $1 AND expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '7 days')
+        WHERE gym_id = $1 AND expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '5 days')
         ORDER BY expiry_date ASC
         LIMIT 5
       `, [gymId]);

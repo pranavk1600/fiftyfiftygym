@@ -7,7 +7,7 @@ import { ApiResponse } from '../utils/apiResponse.js';
 import { optionalAuthenticate, authenticate } from '../middlewares/auth.middleware.js';
 import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
 import { calculateMembershipEndDate } from '../utils/dateUtils.js';
-import { sendMemberInvitationEmail } from '../services/email.service.js';
+import { sendMemberInvitationEmail, sendMemberRenewalEmail } from '../services/email.service.js';
 import { generateMembershipReceiptPdf } from '../services/pdf.service.js';
 import { uploadReceiptPdf, generateReceiptSignedUrls } from '../services/storage.service.js';
 import { getFrontendUrl, getMemberFrontendUrl } from '../config/frontend.config.js';
@@ -23,7 +23,9 @@ import {
   calculateEndDate,
   getNextCustomMemberId,
   getNextReceiptNumber,
-  formatMemberResponse
+  formatMemberResponse,
+  computeEffectiveMemberStatus,
+  syncExpiredStatusesForGym
 } from '../services/member.service.js';
 
 const router = Router();
@@ -68,40 +70,39 @@ router.get('/', async (req, res, next) => {
     const gymId = await resolveGymId(req);
     const { search, status } = req.query;
 
+    await syncExpiredStatusesForGym(gymId);
+
     try {
       let queryText = `
         SELECT 
-          id, custom_member_id AS "customMemberId", gym_id AS "gymId", full_name AS name, phone, email, 
-          slug, current_plan_name AS plan, current_plan_id AS "planId",
-          TO_CHAR(payment_date, 'YYYY-MM-DD') AS "paymentDate",
-          TO_CHAR(join_date, 'YYYY-MM-DD') AS "joinDate", 
-          TO_CHAR(expiry_date, 'YYYY-MM-DD') AS "expiryDate",
-          duration_months AS "durationMonths",
-          membership_type AS "membershipType",
-          total_amount AS "totalAmount",
-          paid_amount AS "paidAmount",
-          balance_amount AS "balanceAmount",
-          receipt_number AS "receiptNumber",
-          status, total_visits AS visits,
-          invitation_status AS "invitationStatus",
-          invitation_sent_at AS "invitationSentAt",
-          created_at AS "createdAt"
-        FROM members 
-        WHERE gym_id = $1
+          m.id, m.custom_member_id AS "customMemberId", m.gym_id AS "gymId", m.full_name AS name, m.phone, m.email, 
+          m.slug, m.current_plan_name AS plan, m.current_plan_id AS "planId",
+          TO_CHAR(m.payment_date, 'YYYY-MM-DD') AS "paymentDate",
+          TO_CHAR(m.join_date, 'YYYY-MM-DD') AS "joinDate", 
+          TO_CHAR(m.first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
+          TO_CHAR(m.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+          m.duration_months AS "durationMonths",
+          m.membership_type AS "membershipType",
+          m.total_amount AS "totalAmount",
+          m.paid_amount AS "paidAmount",
+          m.balance_amount AS "balanceAmount",
+          m.receipt_number AS "receiptNumber",
+          m.status, m.total_visits AS visits,
+          m.invitation_status AS "invitationStatus",
+          m.invitation_sent_at AS "invitationSentAt",
+          m.created_at AS "createdAt",
+          COALESCE((SELECT COUNT(*) FROM member_subscriptions ms WHERE ms.member_id = m.id), 1) AS "planCount"
+        FROM members m
+        WHERE m.gym_id = $1
       `;
       const params = [gymId];
 
-      if (status && status !== 'ALL') {
-        params.push(status.toLowerCase());
-        queryText += ` AND status = $${params.length}`;
-      }
-
       if (search && search.trim()) {
         params.push(`%${search.trim()}%`);
-        queryText += ` AND (full_name ILIKE $${params.length} OR phone ILIKE $${params.length} OR id ILIKE $${params.length} OR email ILIKE $${params.length} OR custom_member_id ILIKE $${params.length} OR receipt_number ILIKE $${params.length} OR slug ILIKE $${params.length})`;
+        queryText += ` AND (m.full_name ILIKE $${params.length} OR m.phone ILIKE $${params.length} OR m.id ILIKE $${params.length} OR m.email ILIKE $${params.length} OR m.custom_member_id ILIKE $${params.length} OR m.receipt_number ILIKE $${params.length} OR m.slug ILIKE $${params.length})`;
       }
 
-      queryText += ' ORDER BY created_at DESC';
+      queryText += ' ORDER BY m.created_at DESC';
 
       let result;
       try {
@@ -123,10 +124,6 @@ router.get('/', async (req, res, next) => {
           WHERE gym_id = $1
         `;
         const fbParams = [gymId];
-        if (status && status !== 'ALL') {
-          fbParams.push(status.toLowerCase());
-          fallbackQuery += ` AND status = $${fbParams.length}`;
-        }
         if (search && search.trim()) {
           fbParams.push(`%${search.trim()}%`);
           fallbackQuery += ` AND (full_name ILIKE $${fbParams.length} OR phone ILIKE $${fbParams.length} OR id ILIKE $${fbParams.length} OR email ILIKE $${fbParams.length} OR slug ILIKE $${fbParams.length})`;
@@ -135,7 +132,11 @@ router.get('/', async (req, res, next) => {
         result = await db.query(fallbackQuery, fbParams);
       }
 
-      const formattedMembers = result.rows.map(formatMemberResponse);
+      let formattedMembers = result.rows.map(formatMemberResponse);
+      if (status && status !== 'ALL') {
+        const targetStatus = status.toLowerCase();
+        formattedMembers = formattedMembers.filter((m) => String(m.status).toLowerCase() === targetStatus);
+      }
       return ApiResponse.success(res, formattedMembers, 'Members retrieved from database');
     } catch (err) {
       console.error('[Members Query Error]:', err.message);
@@ -182,7 +183,13 @@ router.post('/', async (req, res, next) => {
 
     // Prevent duplicate phone number under the same gym context
     const phoneCheckSql = `
-      SELECT id, full_name AS "fullName", phone
+      SELECT id, custom_member_id AS "customMemberId", full_name AS "fullName", phone, email,
+             current_plan_name AS plan, membership_type AS "membershipType",
+             TO_CHAR(join_date, 'YYYY-MM-DD') AS "joinDate",
+             TO_CHAR(expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+             duration_months AS "durationMonths",
+             total_amount AS "totalAmount", paid_amount AS "paidAmount", balance_amount AS "balanceAmount",
+             receipt_number AS "receiptNumber", status, invitation_status AS "invitationStatus"
       FROM members
       WHERE gym_id = $1
         AND (
@@ -196,16 +203,11 @@ router.post('/', async (req, res, next) => {
     const dupPhoneCheck = await db.query(phoneCheckSql, [gymId, cleanPhone, String(phone).trim()]);
     if (dupPhoneCheck.rows.length > 0) {
       const existing = dupPhoneCheck.rows[0];
-      const numericDisplayId = String(existing.id).replace(/\D/g, '') || existing.id;
       return res.status(409).json({
         success: false,
         errorType: 'DUPLICATE_PHONE',
-        message: 'Number already exists, use a different number',
-        existingMember: {
-          name: existing.fullName,
-          customMemberId: numericDisplayId,
-          phone: existing.phone
-        }
+        message: 'A member with this phone number already exists. You can renew or assign a new plan to this existing member instead.',
+        existingMember: formatMemberResponse(existing)
       });
     }
 
@@ -236,11 +238,23 @@ router.post('/', async (req, res, next) => {
     // 2. Prevent duplicate email under the same gym context (if email provided)
     if (normalizedEmail) {
       const dupCheck = await db.query(
-        'SELECT id FROM members WHERE gym_id = $1 AND LOWER(email) = $2 LIMIT 1',
+        `SELECT id, custom_member_id AS "customMemberId", full_name AS "fullName", phone, email,
+                current_plan_name AS plan, membership_type AS "membershipType",
+                TO_CHAR(join_date, 'YYYY-MM-DD') AS "joinDate",
+                TO_CHAR(expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+                duration_months AS "durationMonths",
+                total_amount AS "totalAmount", paid_amount AS "paidAmount", balance_amount AS "balanceAmount",
+                receipt_number AS "receiptNumber", status, invitation_status AS "invitationStatus"
+         FROM members WHERE gym_id = $1 AND LOWER(email) = $2 LIMIT 1`,
         [gymId, normalizedEmail]
       );
       if (dupCheck.rows.length > 0) {
-        return ApiResponse.error(res, 'A member with this email address is already registered in this gym', 409);
+        return res.status(409).json({
+          success: false,
+          errorType: 'DUPLICATE_EMAIL',
+          message: 'A member with this email address already exists. You can renew or assign a new plan to this existing member instead.',
+          existingMember: formatMemberResponse(dupCheck.rows[0])
+        });
       }
     }
 
@@ -309,17 +323,18 @@ router.post('/', async (req, res, next) => {
       const insertSql = `
         INSERT INTO members (
           id, gym_id, full_name, phone, email, current_plan_id, current_plan_name,
-          join_date, expiry_date, status, slug, password_hash, must_change_password,
+          join_date, first_join_date, expiry_date, status, slug, password_hash, must_change_password,
           invitation_status, invitation_sent_at,
           custom_member_id, payment_date, duration_months, membership_type,
           total_amount, paid_amount, balance_amount, receipt_number
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true, 'pending', CURRENT_TIMESTAMP, $13, $14, $15, $16, $17, $18, $19, $20)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, true, 'pending', CURRENT_TIMESTAMP, $13, $14, $15, $16, $17, $18, $19, $20)
         RETURNING 
           id, custom_member_id AS "customMemberId", gym_id AS "gymId", full_name AS name, phone, email, slug,
           current_plan_name AS plan, current_plan_id AS "planId",
           TO_CHAR(payment_date, 'YYYY-MM-DD') AS "paymentDate",
           TO_CHAR(join_date, 'YYYY-MM-DD') AS "joinDate",
+          TO_CHAR(first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
           TO_CHAR(expiry_date, 'YYYY-MM-DD') AS "expiryDate",
           duration_months AS "durationMonths",
           membership_type AS "membershipType",
@@ -400,16 +415,92 @@ router.post('/', async (req, res, next) => {
       });
     }
 
+    // 5b. Record initial subscription history entry
+    const computedPaymentMode = calcPaidAmount > 0 ? (req.body.mode || req.body.paymentMode || 'Cash') : 'UNPAID';
+    const todayStr = new Date().toISOString().split('T')[0];
+    const initialSubStatus = memberExpiryDate < todayStr ? 'EXPIRED' : 'ACTIVE';
+    let subscriptionId = null;
+
+    try {
+      const subRes = await db.query(
+        `INSERT INTO member_subscriptions (
+          member_id, plan_id, gym_id, plan_name, membership_type, duration_months,
+          payment_date, start_date, end_date, total_amount, amount_paid, balance_amount,
+          payment_mode, receipt_number, action_type, status
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'NEW', $15)
+        RETURNING id`,
+        [
+          createdMember.id,
+          planId,
+          gymId,
+          planName,
+          calcMembershipType,
+          calcDurationMonths,
+          memberPaymentDate,
+          memberJoinDate,
+          memberExpiryDate,
+          calcTotalAmount,
+          calcPaidAmount,
+          calcBalanceAmount,
+          computedPaymentMode,
+          receiptNumber,
+          initialSubStatus
+        ]
+      );
+      subscriptionId = subRes.rows[0]?.id || null;
+    } catch (subErr) {
+      // Fallback for unmigrated member_subscriptions table
+      try {
+        if (planId) {
+          const fbSub = await db.query(
+            `INSERT INTO member_subscriptions (member_id, plan_id, gym_id, start_date, end_date, amount_paid, status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+            [createdMember.id, planId, gymId, memberJoinDate, memberExpiryDate, calcPaidAmount, initialSubStatus]
+          );
+          subscriptionId = fbSub.rows[0]?.id || null;
+        }
+      } catch (_fbSubErr) {
+        console.warn('[Member Subscription Insert Notice]:', subErr.message);
+      }
+    }
+
     // 6. Generate official PDF Membership Receipt & Registration Acknowledgement
     let pdfBuffer = null;
     let receiptRecord = null;
+    let recordedPaymentId = null;
 
     const isPaid = calcPaidAmount >= calcTotalAmount && calcPaidAmount > 0;
     const isPartial = calcPaidAmount > 0 && calcPaidAmount < calcTotalAmount;
     const computedPaymentStatus = isPaid ? 'PAID' : (isPartial ? 'PARTIAL' : 'PAYMENT_PENDING');
     const computedReceiptType = calcPaidAmount > 0 ? 'PAYMENT_RECEIPT' : 'REGISTRATION_ACKNOWLEDGEMENT';
-    const computedPaymentMode = calcPaidAmount > 0 ? (req.body.mode || req.body.paymentMode || 'Cash') : 'UNPAID';
     const computedPaymentRef = calcPaidAmount > 0 ? `REG-${receiptNumber}` : 'PENDING_CONFIRMATION';
+
+    // Record in payments table first so receipt can link payment_id
+    if (calcPaidAmount > 0) {
+      try {
+        recordedPaymentId = crypto.randomUUID();
+        await db.query(
+          `INSERT INTO payments (id, gym_id, member_id, member_name, amount, mode, plan_name, status, notes, date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            recordedPaymentId,
+            gymId,
+            createdMember.id,
+            createdMember.name,
+            calcPaidAmount,
+            computedPaymentMode,
+            planName,
+            'paid',
+            `Registration payment (Receipt #${receiptNumber})`,
+            memberPaymentDate
+          ]
+        );
+      } catch (payErr) {
+        recordedPaymentId = null;
+        console.warn('[Member Registration Payment Record Notice]:', payErr.message);
+      }
+    }
 
     try {
       pdfBuffer = await generateMembershipReceiptPdf({
@@ -457,54 +548,61 @@ router.post('/', async (req, res, next) => {
         pdfBuffer
       });
 
-      // Insert record into membership_receipts
-      const receiptInsertSql = `
-        INSERT INTO membership_receipts (
-          receipt_number, gym_id, member_id, plan_name, amount,
-          payment_status, receipt_type, storage_path, issued_date,
-          payment_reference, payment_mode
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        RETURNING id, receipt_number AS "receiptNumber", amount, payment_status AS "paymentStatus", receipt_type AS "receiptType";
-      `;
-      const receiptRes = await db.query(receiptInsertSql, [
-        receiptNumber,
-        gymId,
-        createdMember.id,
-        planName,
-        calcPaidAmount > 0 ? calcPaidAmount : planPrice,
-        computedPaymentStatus,
-        computedReceiptType,
-        uploadResult.storagePath,
-        memberPaymentDate,
-        computedPaymentRef,
-        computedPaymentMode
-      ]);
-      receiptRecord = receiptRes.rows[0];
-
-      // Record in payments table if paidAmount > 0 so Dashboard & Payments reflect revenue immediately
-      if (calcPaidAmount > 0) {
-        try {
-          const paymentId = `PAY-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-          await db.query(
-            `INSERT INTO payments (id, gym_id, member_id, member_name, amount, mode, plan_name, status, notes, date)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-            [
-              paymentId,
-              gymId,
-              createdMember.id,
-              createdMember.name,
-              calcPaidAmount,
-              computedPaymentMode,
-              planName,
-              'paid',
-              `Registration payment (Receipt #${receiptNumber})`,
-              memberPaymentDate
-            ]
-          );
-        } catch (payErr) {
-          console.warn('[Member Registration Payment Record Notice]:', payErr.message);
-        }
+      // Insert record into membership_receipts (linked to subscription & payment)
+      try {
+        const receiptInsertSql = `
+          INSERT INTO membership_receipts (
+            receipt_number, gym_id, member_id, membership_subscription_id, payment_id,
+            plan_name, amount, payment_status, receipt_type, storage_path,
+            issued_date, join_date, expiry_date, payment_reference, payment_mode
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+          RETURNING id, receipt_number AS "receiptNumber", amount, payment_status AS "paymentStatus", receipt_type AS "receiptType";
+        `;
+        const receiptRes = await db.query(receiptInsertSql, [
+          receiptNumber,
+          gymId,
+          createdMember.id,
+          subscriptionId,
+          recordedPaymentId,
+          planName,
+          calcPaidAmount > 0 ? calcPaidAmount : planPrice,
+          computedPaymentStatus,
+          computedReceiptType,
+          uploadResult.storagePath,
+          memberPaymentDate,
+          memberJoinDate,
+          memberExpiryDate,
+          computedPaymentRef,
+          computedPaymentMode
+        ]);
+        receiptRecord = receiptRes.rows[0];
+      } catch (_rcpColErr) {
+        const fbReceiptSql = `
+          INSERT INTO membership_receipts (
+            receipt_number, gym_id, member_id, membership_subscription_id, payment_id,
+            plan_name, amount, payment_status, receipt_type, storage_path,
+            issued_date, payment_reference, payment_mode
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          RETURNING id, receipt_number AS "receiptNumber", amount, payment_status AS "paymentStatus", receipt_type AS "receiptType";
+        `;
+        const fbReceiptRes = await db.query(fbReceiptSql, [
+          receiptNumber,
+          gymId,
+          createdMember.id,
+          subscriptionId,
+          recordedPaymentId,
+          planName,
+          calcPaidAmount > 0 ? calcPaidAmount : planPrice,
+          computedPaymentStatus,
+          computedReceiptType,
+          uploadResult.storagePath,
+          memberPaymentDate,
+          computedPaymentRef,
+          computedPaymentMode
+        ]);
+        receiptRecord = fbReceiptRes.rows[0];
       }
     } catch (pdfErr) {
       console.error('[Receipt PDF Generation/Storage Error]:', pdfErr.message);
@@ -675,6 +773,593 @@ router.post('/bulk-import', handleCsvUpload, async (req, res, next) => {
     );
   } catch (error) {
     next(error);
+  }
+});
+
+// GET /api/members/me/profile - Authenticated Member live profile & stats
+router.get('/me/profile', authenticate, async (req, res, next) => {
+  try {
+    const memberId = req.user?.memberId || req.user?.id;
+    if (!memberId) {
+      return ApiResponse.error(res, 'Member identity not found in token', 401);
+    }
+
+    const resMember = await db.query(
+      `SELECT 
+        m.id, m.custom_member_id AS "customMemberId", m.gym_id AS "gymId",
+        m.full_name AS name, m.phone, m.email, m.slug,
+        m.current_plan_name AS plan, m.current_plan_id AS "planId",
+        TO_CHAR(m.payment_date, 'YYYY-MM-DD') AS "paymentDate",
+        TO_CHAR(m.join_date, 'YYYY-MM-DD') AS "joinDate",
+        TO_CHAR(m.first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
+        TO_CHAR(m.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+        m.duration_months AS "durationMonths",
+        m.membership_type AS "membershipType",
+        m.total_amount AS "totalAmount",
+        m.paid_amount AS "paidAmount",
+        m.balance_amount AS "balanceAmount",
+        m.receipt_number AS "receiptNumber",
+        m.status, m.total_visits AS visits,
+        m.invitation_status AS "invitationStatus",
+        g.name AS "gymName", g.slug AS "gymSlug",
+        (SELECT COUNT(*) FROM attendance a WHERE a.member_id = m.id AND a.date >= DATE_TRUNC('month', CURRENT_DATE)) AS "visitsThisMonth"
+       FROM members m
+       LEFT JOIN gyms g ON g.id = m.gym_id
+       WHERE m.id = $1
+       LIMIT 1`,
+      [memberId]
+    );
+
+    if (resMember.rows.length === 0) {
+      return ApiResponse.error(res, 'Member profile not found', 404);
+    }
+
+    const row = resMember.rows[0];
+    const formatted = formatMemberResponse(row);
+
+    return ApiResponse.success(res, {
+      ...formatted,
+      gymName: row.gymName,
+      gymSlug: row.gymSlug,
+      visitsThisMonth: parseInt(row.visitsThisMonth || '0', 10)
+    }, 'Member profile retrieved successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/members/:id/history - Full subscription & plan history for a member
+router.get('/:id/history', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const gymId = await resolveGymId(req);
+
+    let memberSql = `
+      SELECT m.id, m.gym_id, m.custom_member_id AS "customMemberId", m.full_name AS name,
+             m.phone, m.email, m.current_plan_name AS plan, m.membership_type AS "membershipType",
+             TO_CHAR(m.join_date, 'YYYY-MM-DD') AS "joinDate",
+             TO_CHAR(m.first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
+             TO_CHAR(m.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+             m.total_amount AS "totalAmount", m.paid_amount AS "paidAmount", m.balance_amount AS "balanceAmount",
+             m.receipt_number AS "receiptNumber", m.status, m.total_visits AS visits, m.created_at AS "createdAt"
+      FROM members m
+      WHERE m.id = $1
+    `;
+    const memParams = [id];
+    if (gymId) {
+      memberSql += ' AND m.gym_id = $2';
+      memParams.push(gymId);
+    }
+    memberSql += ' LIMIT 1';
+
+    const memRes = await db.query(memberSql, memParams);
+    if (memRes.rows.length === 0) {
+      return ApiResponse.error(res, 'Member not found', 404);
+    }
+
+    const member = memRes.rows[0];
+
+    if (req.user) {
+      const userRole = req.user.role;
+      const isSuperAdmin = userRole === ROLES.SUPER_ADMIN || userRole === ROLES.PLATFORM_ADMIN || userRole === 'super_admin';
+      if (!isSuperAdmin) {
+        if (userRole === ROLES.GYM_OWNER && req.user.gymId && String(req.user.gymId) !== String(member.gym_id)) {
+          return ApiResponse.error(res, 'Forbidden: Cannot access history for another gym', 403);
+        }
+        if (userRole === ROLES.MEMBER && String(req.user.memberId) !== String(member.id) && String(req.user.id) !== String(member.id)) {
+          return ApiResponse.error(res, 'Forbidden: You can only view your own plan history', 403);
+        }
+      }
+    }
+
+    await syncExpiredStatusesForGym(member.gym_id);
+
+    const subRes = await db.query(
+      `SELECT 
+        s.id,
+        s.member_id AS "memberId",
+        s.plan_id AS "planId",
+        COALESCE(s.plan_name, mp.name, s.membership_type, 'Standard Plan') AS "planName",
+        COALESCE(s.membership_type, s.plan_name, mp.name, 'Gym + Cardio') AS "membershipType",
+        COALESCE(s.duration_months, 1) AS "durationMonths",
+        TO_CHAR(COALESCE(s.payment_date, s.start_date), 'YYYY-MM-DD') AS "paymentDate",
+        TO_CHAR(s.start_date, 'YYYY-MM-DD') AS "startDate",
+        TO_CHAR(s.end_date, 'YYYY-MM-DD') AS "endDate",
+        COALESCE(s.total_amount, s.amount_paid, 0) AS "totalAmount",
+        COALESCE(s.amount_paid, 0) AS "paidAmount",
+        COALESCE(s.balance_amount, 0) AS "balanceAmount",
+        COALESCE(s.payment_mode, r.payment_mode, 'Cash') AS "paymentMode",
+        COALESCE(s.receipt_number, r.receipt_number) AS "receiptNumber",
+        COALESCE(s.action_type, 'NEW') AS "actionType",
+        s.notes,
+        s.status,
+        s.created_at AS "createdAt",
+        r.id AS "receiptId",
+        r.payment_status AS "receiptPaymentStatus"
+       FROM member_subscriptions s
+       LEFT JOIN membership_plans mp ON mp.id = s.plan_id
+       LEFT JOIN LATERAL (
+         SELECT id, receipt_number, payment_mode, payment_status
+         FROM membership_receipts mr
+         WHERE mr.membership_subscription_id = s.id
+            OR (mr.member_id = s.member_id AND mr.receipt_number = s.receipt_number)
+         ORDER BY mr.created_at DESC
+         LIMIT 1
+       ) r ON true
+       WHERE s.member_id = $1
+       ORDER BY s.start_date DESC, s.created_at DESC`,
+      [member.id]
+    );
+
+    const subscriptions = subRes.rows.map((row) => ({
+      ...row,
+      totalAmount: parseFloat(row.totalAmount || 0),
+      paidAmount: parseFloat(row.paidAmount || 0),
+      balanceAmount: parseFloat(row.balanceAmount || 0),
+      durationMonths: parseInt(row.durationMonths || 1, 10)
+    }));
+
+    const lifetimePaid = subscriptions.reduce((sum, s) => sum + s.paidAmount, 0);
+    const totalOutstandingBalance = subscriptions.reduce((sum, s) => sum + s.balanceAmount, 0);
+    const memberSince = member.firstJoinDate || (subscriptions.length > 0 ? subscriptions[subscriptions.length - 1].startDate : member.joinDate);
+
+    return ApiResponse.success(res, {
+      member: formatMemberResponse(member),
+      summary: {
+        memberSince,
+        totalPlans: subscriptions.length,
+        lifetimePaid,
+        totalOutstandingBalance,
+        totalVisits: parseInt(member.visits || 0, 10)
+      },
+      subscriptions
+    }, 'Member subscription history retrieved successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/members/:id/renew - Assign a new plan / renew existing member without creating duplicate user
+router.post('/:id/renew', async (req, res, next) => {
+  let client = null;
+  try {
+    const { id } = req.params;
+    const gymId = await resolveGymId(req);
+
+    if (!gymId) {
+      return ApiResponse.error(res, 'No gym assigned to renew member', 400);
+    }
+
+    const {
+      plan,
+      membershipType,
+      durationMonths,
+      paymentDate,
+      startDate,
+      joinDate,
+      expiryDate,
+      totalAmount,
+      paidAmount,
+      balanceAmount,
+      mode,
+      paymentMode,
+      notes,
+      sendEmail = true,
+      name,
+      email,
+      phone
+    } = req.body || {};
+
+    client = await getClient();
+    await client.query('BEGIN');
+
+    // 1. Fetch & lock existing member
+    const memRes = await client.query(
+      `SELECT m.*, g.name AS "gymName", g.slug AS "gymSlug", g.logo_url AS "gymLogoUrl",
+              g.address AS "gymAddress", g.city AS "gymCity", g.state AS "gymState",
+              g.postal_code AS "gymPostalCode", g.phone AS "gymPhone", g.email AS "gymEmail"
+       FROM members m
+       JOIN gyms g ON g.id = m.gym_id
+       WHERE m.id = $1 AND m.gym_id = $2
+       FOR UPDATE OF m`,
+      [id, gymId]
+    );
+
+    if (memRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return ApiResponse.error(res, 'Member not found in this gym', 404);
+    }
+
+    const existing = memRes.rows[0];
+
+    // Optional contact updates if provided (preserving identity)
+    let updatedName = (name && String(name).trim()) ? String(name).trim() : existing.full_name;
+    let updatedPhone = (phone && String(phone).trim()) ? String(phone).trim() : existing.phone;
+    let updatedEmail = existing.email;
+    if (email !== undefined) {
+      const trimmedEmail = String(email || '').trim().toLowerCase();
+      if (trimmedEmail) {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(trimmedEmail)) {
+          await client.query('ROLLBACK');
+          return ApiResponse.error(res, 'Please provide a valid email address', 400);
+        }
+        updatedEmail = trimmedEmail;
+      }
+    }
+
+    // 2. Resolve plan details
+    let planId = null;
+    let planName = plan || membershipType || existing.current_plan_name || 'Gym + cardio';
+    let durationDays = 30;
+    let planPrice = 1200;
+
+    const planQuery = await client.query(
+      'SELECT id, name, duration_days, price FROM membership_plans WHERE gym_id = $1 AND (LOWER(name) = LOWER($2) OR id::text = $2) LIMIT 1',
+      [gymId, planName]
+    );
+
+    if (planQuery.rows.length > 0) {
+      planId = planQuery.rows[0].id;
+      planName = planQuery.rows[0].name;
+      durationDays = Number(planQuery.rows[0].duration_days) || 30;
+      planPrice = planQuery.rows[0].price ? parseFloat(planQuery.rows[0].price) : 1200;
+    }
+
+    const calcDurationMonths = parseInt(durationMonths, 10) || (durationDays >= 360 ? 12 : (durationDays >= 180 ? 6 : (durationDays >= 90 ? 3 : 1)));
+    const todayStr = new Date().toISOString().split('T')[0];
+    const newStartDate = (startDate || joinDate) ? String(startDate || joinDate).split('T')[0] : todayStr;
+    const newPaymentDate = paymentDate ? String(paymentDate).split('T')[0] : todayStr;
+    const newExpiryDate = expiryDate ? String(expiryDate).split('T')[0] : calculateEndDate(newStartDate, calcDurationMonths);
+    const calcMembershipType = membershipType || planName || 'Gym + cardio';
+    const calcTotalAmount = totalAmount !== undefined && totalAmount !== '' ? parseFloat(totalAmount) : planPrice;
+    const calcPaidAmount = paidAmount !== undefined && paidAmount !== '' ? parseFloat(paidAmount) : calcTotalAmount;
+    const calcBalanceAmount = balanceAmount !== undefined && balanceAmount !== '' ? parseFloat(balanceAmount) : Math.max(0, calcTotalAmount - calcPaidAmount);
+    const computedPaymentMode = calcPaidAmount > 0 ? (mode || paymentMode || 'Cash') : 'UNPAID';
+
+    // 3. Idempotency guard against accidental double-clicks within 15 seconds
+    const dupCheck = await client.query(
+      `SELECT id FROM member_subscriptions
+       WHERE member_id = $1 AND plan_name = $2 AND start_date = $3::date AND end_date = $4::date
+         AND amount_paid = $5 AND created_at > NOW() - INTERVAL '15 seconds'
+       LIMIT 1`,
+      [existing.id, planName, newStartDate, newExpiryDate, calcPaidAmount]
+    );
+    if (dupCheck.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return ApiResponse.error(res, 'This renewal was just recorded a moment ago. Please refresh to see the updated plan.', 409);
+    }
+
+    // 4. Close out previous ACTIVE subscriptions for this member
+    await client.query(
+      `UPDATE member_subscriptions
+       SET status = CASE WHEN end_date < CURRENT_DATE THEN 'EXPIRED' ELSE 'SUPERSEDED' END,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE member_id = $1 AND UPPER(COALESCE(status, 'ACTIVE')) = 'ACTIVE'`,
+      [existing.id]
+    );
+
+    // 5. Generate unique sequential receipt number (keeping Member ID unchanged)
+    const receiptNumber = await getNextReceiptNumber(gymId, client);
+
+    // 6. Insert new subscription history record
+    const newSubStatus = newExpiryDate < todayStr ? 'EXPIRED' : 'ACTIVE';
+    const subInsertRes = await client.query(
+      `INSERT INTO member_subscriptions (
+        member_id, plan_id, gym_id, plan_name, membership_type, duration_months,
+        payment_date, start_date, end_date, total_amount, amount_paid, balance_amount,
+        payment_mode, receipt_number, action_type, notes, status
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'RENEWAL', $15, $16)
+      RETURNING id, start_date AS "startDate", end_date AS "endDate", status`,
+      [
+        existing.id,
+        planId,
+        gymId,
+        planName,
+        calcMembershipType,
+        calcDurationMonths,
+        newPaymentDate,
+        newStartDate,
+        newExpiryDate,
+        calcTotalAmount,
+        calcPaidAmount,
+        calcBalanceAmount,
+        computedPaymentMode,
+        receiptNumber,
+        notes || null,
+        newSubStatus
+      ]
+    );
+    const createdSub = subInsertRes.rows[0];
+
+    // 7. Update `members` row with the latest plan snapshot
+    const newMemberStatus = newExpiryDate < todayStr ? 'expired' : 'active';
+    const updatedMemberRes = await client.query(
+      `UPDATE members
+       SET full_name = $1,
+           phone = $2,
+           email = $3,
+           current_plan_id = $4,
+           current_plan_name = $5,
+           payment_date = $6::date,
+           join_date = $7::date,
+           first_join_date = COALESCE(first_join_date, join_date),
+           expiry_date = $8::date,
+           duration_months = $9,
+           membership_type = $10,
+           total_amount = $11,
+           paid_amount = $12,
+           balance_amount = $13,
+           receipt_number = $14,
+           status = $15,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $16 AND gym_id = $17
+       RETURNING 
+         id, custom_member_id AS "customMemberId", gym_id AS "gymId", full_name AS name, phone, email, slug,
+         current_plan_name AS plan, current_plan_id AS "planId",
+         TO_CHAR(payment_date, 'YYYY-MM-DD') AS "paymentDate",
+         TO_CHAR(join_date, 'YYYY-MM-DD') AS "joinDate",
+         TO_CHAR(first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
+         TO_CHAR(expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+         duration_months AS "durationMonths",
+         membership_type AS "membershipType",
+         total_amount AS "totalAmount",
+         paid_amount AS "paidAmount",
+         balance_amount AS "balanceAmount",
+         receipt_number AS "receiptNumber",
+         status, total_visits AS visits,
+         invitation_status AS "invitationStatus",
+         invitation_sent_at AS "invitationSentAt",
+         created_at AS "createdAt"`,
+      [
+        updatedName,
+        updatedPhone,
+        updatedEmail,
+        planId,
+        planName,
+        newPaymentDate,
+        newStartDate,
+        newExpiryDate,
+        calcDurationMonths,
+        calcMembershipType,
+        calcTotalAmount,
+        calcPaidAmount,
+        calcBalanceAmount,
+        receiptNumber,
+        newMemberStatus,
+        existing.id,
+        gymId
+      ]
+    );
+
+    const updatedMember = formatMemberResponse(updatedMemberRes.rows[0]);
+
+    // 8. Record payment if paidAmount > 0
+    let recordedPaymentId = null;
+    if (calcPaidAmount > 0) {
+      recordedPaymentId = crypto.randomUUID();
+      await client.query(
+        `INSERT INTO payments (id, gym_id, member_id, member_name, amount, mode, plan_name, status, notes, date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'paid', $8, $9)`,
+        [
+          recordedPaymentId,
+          gymId,
+          existing.id,
+          updatedName,
+          calcPaidAmount,
+          computedPaymentMode,
+          planName,
+          `Plan renewal (Receipt #${receiptNumber})${notes ? ` - ${notes}` : ''}`,
+          newPaymentDate
+        ]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    // 9. Generate PDF Receipt & store in membership_receipts
+    let pdfBuffer = null;
+    let receiptRecord = null;
+    const isPaid = calcPaidAmount >= calcTotalAmount && calcPaidAmount > 0;
+    const isPartial = calcPaidAmount > 0 && calcPaidAmount < calcTotalAmount;
+    const computedPaymentStatus = isPaid ? 'PAID' : (isPartial ? 'PARTIAL' : 'PAYMENT_PENDING');
+    const computedReceiptType = calcPaidAmount > 0 ? 'PAYMENT_RECEIPT' : 'REGISTRATION_ACKNOWLEDGEMENT';
+    const computedPaymentRef = calcPaidAmount > 0 ? `REN-${receiptNumber}` : 'PENDING_CONFIRMATION';
+
+    try {
+      pdfBuffer = await generateMembershipReceiptPdf({
+        gym: {
+          name: existing.gymName,
+          address: existing.gymAddress,
+          city: existing.gymCity,
+          state: existing.gymState,
+          postal_code: existing.gymPostalCode,
+          phone: existing.gymPhone,
+          email: existing.gymEmail,
+          logo_url: existing.gymLogoUrl
+        },
+        member: {
+          id: updatedMember.id,
+          name: updatedMember.name,
+          email: updatedMember.email,
+          phone: updatedMember.phone,
+          slug: updatedMember.slug
+        },
+        plan: {
+          name: planName,
+          durationDays,
+          durationLabel: `${durationDays} Days`,
+          price: planPrice
+        },
+        receipt: {
+          receiptNumber,
+          issuedDate: newPaymentDate,
+          joinDate: newStartDate,
+          expiryDate: newExpiryDate,
+          amount: calcPaidAmount > 0 ? calcPaidAmount : planPrice,
+          paymentStatus: computedPaymentStatus,
+          receiptType: computedReceiptType,
+          paymentReference: computedPaymentRef,
+          paymentMode: computedPaymentMode
+        }
+      });
+
+      const uploadResult = await uploadReceiptPdf({
+        gymId,
+        memberId: updatedMember.id,
+        receiptNumber,
+        pdfBuffer
+      });
+
+      const receiptRes = await db.query(
+        `INSERT INTO membership_receipts (
+          receipt_number, gym_id, member_id, membership_subscription_id, payment_id,
+          plan_name, amount, payment_status, receipt_type, storage_path,
+          issued_date, join_date, expiry_date, payment_reference, payment_mode
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        RETURNING id, receipt_number AS "receiptNumber", amount, payment_status AS "paymentStatus", receipt_type AS "receiptType"`,
+        [
+          receiptNumber,
+          gymId,
+          updatedMember.id,
+          createdSub.id,
+          recordedPaymentId,
+          planName,
+          calcPaidAmount > 0 ? calcPaidAmount : planPrice,
+          computedPaymentStatus,
+          computedReceiptType,
+          uploadResult.storagePath,
+          newPaymentDate,
+          newStartDate,
+          newExpiryDate,
+          computedPaymentRef,
+          computedPaymentMode
+        ]
+      );
+      receiptRecord = receiptRes.rows[0];
+    } catch (pdfErr) {
+      console.error('[Renewal Receipt PDF Error]:', pdfErr.message);
+    }
+
+    // 10. Email dispatch (Renewal email for active portal users; invitation + receipt for unactivated)
+    const gymSlug = existing.gymSlug || (existing.gymName ? existing.gymName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : gymId);
+    const memberSlug = updatedMember.slug || 'member';
+    const frontendUrl = getMemberFrontendUrl();
+    const loginUrl = `${frontendUrl}/gym/${gymSlug}/${memberSlug}/login`;
+
+    let emailStatus = updatedEmail ? 'skipped' : 'not_provided';
+    let emailError = null;
+    let activationUrl = null;
+
+    if (sendEmail && updatedEmail) {
+      try {
+        const invNorm = String(existing.invitation_status || 'pending').toLowerCase();
+        const isPortalActivated = invNorm === 'active' || invNorm === 'accepted';
+
+        let emailResult;
+        if (isPortalActivated) {
+          emailResult = await sendMemberRenewalEmail({
+            to: updatedEmail,
+            gymName: existing.gymName,
+            gymLogoUrl: existing.gymLogoUrl,
+            memberName: updatedMember.name,
+            idNo: updatedMember.customMemberId || updatedMember.id,
+            planName,
+            durationMonths: calcDurationMonths,
+            startDate: newStartDate,
+            expiryDate: newExpiryDate,
+            totalAmount: calcTotalAmount,
+            paidAmount: calcPaidAmount,
+            balanceAmount: calcBalanceAmount,
+            loginUrl,
+            receiptPdfBuffer: pdfBuffer,
+            receiptNumber
+          });
+        } else {
+          const rawToken = crypto.randomBytes(32).toString('hex');
+          const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+          const tokenExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+          await db.query(
+            'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
+            [updatedMember.id, tokenHash, tokenExpiry]
+          );
+          activationUrl = `${frontendUrl}/gym/${gymSlug}/${memberSlug}/setup-password?token=${rawToken}`;
+          emailResult = await sendMemberInvitationEmail({
+            to: updatedEmail,
+            gymName: existing.gymName,
+            gymLogoUrl: existing.gymLogoUrl,
+            memberName: updatedMember.name,
+            idNo: updatedMember.customMemberId || updatedMember.id,
+            planName,
+            durationMonths: calcDurationMonths,
+            startDate: newStartDate,
+            expiryDate: newExpiryDate,
+            totalAmount: calcTotalAmount,
+            paidAmount: calcPaidAmount,
+            balanceAmount: calcBalanceAmount,
+            loginUrl,
+            activationUrl,
+            expiryDays: 7,
+            receiptPdfBuffer: pdfBuffer,
+            receiptNumber
+          });
+          if (emailResult.success) {
+            await db.query("UPDATE members SET invitation_status = 'sent', invitation_sent_at = CURRENT_TIMESTAMP WHERE id = $1", [updatedMember.id]);
+            updatedMember.invitationStatus = 'sent';
+          }
+        }
+
+        if (emailResult.success) {
+          emailStatus = 'sent';
+        } else {
+          emailStatus = 'failed';
+          emailError = emailResult.error || emailResult.message || 'Email dispatch failed';
+        }
+      } catch (eErr) {
+        emailStatus = 'failed';
+        emailError = eErr.message;
+      }
+    }
+
+    return ApiResponse.success(res, {
+      ...updatedMember,
+      gymName: existing.gymName,
+      subscription: createdSub,
+      receipt: receiptRecord,
+      loginUrl,
+      activationUrl,
+      emailStatus,
+      emailError
+    }, updatedEmail && emailStatus === 'sent'
+      ? `Plan renewed for ${updatedMember.name}, receipt #${receiptNumber} generated, and confirmation email sent to ${updatedEmail}!`
+      : `Plan renewed for ${updatedMember.name} and receipt #${receiptNumber} generated!`);
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally {
+    if (client) client.release();
   }
 });
 
