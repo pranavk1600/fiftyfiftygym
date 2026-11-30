@@ -304,3 +304,30 @@ CREATE TABLE IF NOT EXISTS password_reset_otps (
 CREATE INDEX IF NOT EXISTS idx_reset_otps_email ON password_reset_otps(LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_reset_otps_user_id ON password_reset_otps(user_id);
 CREATE INDEX IF NOT EXISTS idx_reset_otps_reset_token ON password_reset_otps(reset_token_hash);
+
+-- 14. SOCIAL MEDIA BANNERS & GYM ASSIGNMENTS
+CREATE TABLE IF NOT EXISTS social_media_banners (
+  id VARCHAR(50) PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  description TEXT,
+  image_url TEXT NOT NULL,
+  cloudinary_public_id VARCHAR(255),
+  uploaded_by VARCHAR(50),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+  status VARCHAR(50) DEFAULT 'active'
+);
+
+CREATE TABLE IF NOT EXISTS social_media_banner_assignments (
+  id SERIAL PRIMARY KEY,
+  banner_id VARCHAR(50) NOT NULL REFERENCES social_media_banners(id) ON DELETE CASCADE,
+  gym_id VARCHAR(50) NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_smb_banner_gym UNIQUE(banner_id, gym_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sm_banners_status ON social_media_banners(status);
+CREATE INDEX IF NOT EXISTS idx_sm_banners_expires_at ON social_media_banners(expires_at);
+CREATE INDEX IF NOT EXISTS idx_smb_assignments_gym_id ON social_media_banner_assignments(gym_id);
+CREATE INDEX IF NOT EXISTS idx_smb_assignments_banner_id ON social_media_banner_assignments(banner_id);
+

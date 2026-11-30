@@ -53,6 +53,7 @@ model Gym {
   attendance          Attendance[]
   payments            Payment[]
   notifications       Notification[]
+  socialMediaBannerAssignments SocialMediaBannerAssignment[]
 
   @@map("gyms")
 }
@@ -252,3 +253,37 @@ model PasswordResetToken {
   @@index([userId], map: "idx_reset_user_id")
   @@map("password_reset_tokens")
 }
+
+model SocialMediaBanner {
+  id                 String    @id @db.VarChar(50)
+  title              String    @db.VarChar(255)
+  description        String?
+  imageUrl           String    @map("image_url")
+  cloudinaryPublicId String?   @map("cloudinary_public_id") @db.VarChar(255)
+  uploadedBy         String?   @map("uploaded_by") @db.VarChar(50)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  status             String    @default("active") @db.VarChar(50)
+
+  assignments SocialMediaBannerAssignment[]
+
+  @@index([status], map: "idx_sm_banners_status")
+  @@index([expiresAt], map: "idx_sm_banners_expires_at")
+  @@map("social_media_banners")
+}
+
+model SocialMediaBannerAssignment {
+  id        Int      @id @default(autoincrement())
+  bannerId  String   @map("banner_id") @db.VarChar(50)
+  gymId     String   @map("gym_id") @db.VarChar(50)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  banner SocialMediaBanner @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+  gym    Gym               @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@unique([bannerId, gymId], map: "uq_smb_banner_gym")
+  @@index([gymId], map: "idx_smb_assignments_gym_id")
+  @@index([bannerId], map: "idx_smb_assignments_banner_id")
+  @@map("social_media_banner_assignments")
+}
+

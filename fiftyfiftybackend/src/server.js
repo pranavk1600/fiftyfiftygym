@@ -4,6 +4,7 @@ dotenv.config();
 import app from './app.js';
 import { checkDatabaseHealth } from './config/db.js';
 import { runExcelColumnsMigration } from './database/create_excel_columns_migration.js';
+import { runSocialMediaTablesMigration } from './database/create_social_media_tables.js';
 
 const PORT = process.env.PORT || 5000;
 
@@ -18,6 +19,9 @@ const server = app.listen(PORT, async () => {
       console.log(`[FiftyFifty Gym] Database connected successfully to "${dbStatus.database}" (${dbStatus.latencyMs}ms)`);
       await runExcelColumnsMigration().catch((migErr) => {
         console.warn('[FiftyFifty Gym] Migration auto-check note:', migErr.message);
+      });
+      await runSocialMediaTablesMigration().catch((migErr) => {
+        console.warn('[FiftyFifty Gym] Social media migration auto-check note:', migErr.message);
       });
     } else if (dbStatus.status === 'unconfigured') {
       console.warn(`[FiftyFifty Gym Notice] Database unconfigured: ${dbStatus.message}`);

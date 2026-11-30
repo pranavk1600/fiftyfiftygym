@@ -36,6 +36,14 @@ export const getApiBaseUrl = () => {
     }
   }
 
+  // In local development on localhost:
+  // Prefer the local backend server (port 5000) so unmerged/new local endpoints can be tested
+  if (isLocalHost && !isProdBuild) {
+    if (!envUrl || envUrl.includes('localhost') || envUrl.includes('127.0.0.1')) {
+      return 'http://localhost:5000/api';
+    }
+  }
+
   // If a valid custom environment URL is supplied, normalize it
   if (envUrl) {
     let cleanUrl = envUrl.replace(/\/+$/, '');
@@ -123,6 +131,17 @@ apiClient.interceptors.response.use(
           window.location.href = '/admin/login';
         }
       }
+    }
+
+    // Automatic fallback for newly developed endpoints during localhost development:
+    // If a request was sent to remote Render and returned 404, retry against local dev server on port 5000.
+    const isBrowser = typeof window !== 'undefined' && Boolean(window.location?.hostname);
+    const isLocalHost = isBrowser && ['localhost', '127.0.0.1', '0.0.0.0'].includes(window.location.hostname);
+    const originalConfig = error.config;
+    if (isLocalHost && error.response?.status === 404 && originalConfig && !originalConfig._isLocalRetry) {
+      originalConfig._isLocalRetry = true;
+      originalConfig.baseURL = 'http://localhost:5000/api';
+      return axios(originalConfig).then((res) => res.data);
     }
 
     const message = error.response?.data?.message || error.message || 'Something went wrong';

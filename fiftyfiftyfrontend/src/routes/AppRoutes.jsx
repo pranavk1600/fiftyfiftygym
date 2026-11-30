@@ -22,12 +22,14 @@ import MemberSetupPasswordScreen from '../screens/auth/member-setup-password/Mem
 import MemberResetPasswordScreen from '../screens/auth/member-reset-password/MemberResetPasswordScreen';
 import AdminDashboardScreen from '../screens/admin/dashboard/AdminDashboardScreen';
 import GymManagementScreen from '../screens/admin/gym-management/GymManagementScreen';
+import AdminSocialMediaScreen from '../screens/admin/social-media/AdminSocialMediaScreen';
 import OwnerDashboardScreen from '../screens/owner/dashboard/OwnerDashboardScreen';
 import MemberManagementScreen from '../screens/owner/members/MemberManagementScreen';
 import PlanManagementScreen from '../screens/owner/plans/PlanManagementScreen';
 import AttendanceScreen from '../screens/owner/attendance/AttendanceScreen';
 import PaymentManagementScreen from '../screens/owner/payments/PaymentManagementScreen';
 import NotificationsScreen from '../screens/owner/notifications/NotificationsScreen';
+import OwnerSocialMediaScreen from '../screens/owner/social-media/OwnerSocialMediaScreen';
 import MemberDashboardScreen from '../screens/member/dashboard/MemberDashboardScreen';
 import MemberAttendanceHistoryScreen from '../screens/member/attendance-history/MemberAttendanceHistoryScreen';
 import MemberPaymentHistoryScreen from '../screens/member/payment-history/MemberPaymentHistoryScreen';
@@ -79,6 +81,7 @@ export const AppRoutes = () => {
             <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="/admin/dashboard" element={<AdminDashboardScreen />} />
             <Route path="/admin/gyms" element={<GymManagementScreen />} />
+            <Route path="/admin/social-media" element={<AdminSocialMediaScreen />} />
             <Route path="/admin/access" element={<Navigate to="/admin/dashboard" replace />} />
           </Route>
         </Route>
@@ -93,6 +96,7 @@ export const AppRoutes = () => {
             <Route path="/owner/attendance" element={<AttendanceScreen />} />
             <Route path="/owner/payments" element={<PaymentManagementScreen />} />
             <Route path="/owner/notifications" element={<NotificationsScreen />} />
+            <Route path="/owner/social-media" element={<OwnerSocialMediaScreen />} />
           </Route>
         </Route>
 

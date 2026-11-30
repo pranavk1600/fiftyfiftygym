@@ -84,6 +84,53 @@ export const uploadGymLogoFromBuffer = async (buffer, { folder = 'fiftyfiftygym/
 };
 
 /**
+ * Uploads a social media banner image buffer directly to Cloudinary.
+ * Preserves high resolution, supports standard social media aspect ratios (1:1, 4:5, 16:9),
+ * and performs safe format conversion.
+ * @param {Buffer} buffer - Image file buffer
+ * @param {Object} options - Upload options (folder, originalname)
+ * @returns {Promise<Object>} Upload result with secure_url, public_id, width, height, format, bytes
+ */
+export const uploadSocialBannerFromBuffer = async (buffer, { folder = 'fiftyfiftygym/social-banners', originalname = '' } = {}) => {
+  if (customCloudinaryUploader) {
+    return customCloudinaryUploader(buffer, { folder, originalname });
+  }
+
+  const client = getCloudinaryClient();
+  if (!client) {
+    throw new Error('Cloudinary credentials are not configured. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in backend environment variables.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const uploadStream = client.uploader.upload_stream(
+      {
+        folder,
+        resource_type: 'image',
+        allowed_formats: ['png', 'jpg', 'jpeg', 'webp'],
+        transformation: [
+          { quality: 'auto:best', fetch_format: 'auto' }
+        ]
+      },
+      (error, result) => {
+        if (error) {
+          return reject(new Error(error.message || 'Cloudinary banner upload failed'));
+        }
+        resolve({
+          secure_url: result.secure_url,
+          public_id: result.public_id,
+          format: result.format,
+          width: result.width,
+          height: result.height,
+          bytes: result.bytes
+        });
+      }
+    );
+
+    uploadStream.end(buffer);
+  });
+};
+
+/**
  * Deletes an existing image by its Cloudinary public ID.
  */
 export const deleteCloudinaryImage = async (publicId) => {
@@ -102,6 +149,7 @@ export default {
   isCloudinaryConfigured,
   getCloudinaryClient,
   uploadGymLogoFromBuffer,
+  uploadSocialBannerFromBuffer,
   deleteCloudinaryImage,
   setCloudinaryUploaderForTest
 };

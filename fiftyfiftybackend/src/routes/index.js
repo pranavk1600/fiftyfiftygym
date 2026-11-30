@@ -14,6 +14,7 @@ import publicRoutes from './public.routes.js';
 import gymsRoutes from './gyms.routes.js';
 import receiptsRoutes from './receipts.routes.js';
 import webhooksRoutes from './webhooks.routes.js';
+import { adminSocialMediaRouter, ownerSocialMediaRouter } from './socialMedia.routes.js';
 
 const router = Router();
 
@@ -41,6 +42,8 @@ router.use('/plans', plansRoutes);
 router.use('/attendance', attendanceRoutes);
 router.use('/payments', paymentsRoutes);
 router.use('/notifications', notificationsRoutes);
+router.use('/admin/social-media', adminSocialMediaRouter);
+router.use('/owner/social-media', ownerSocialMediaRouter);
 router.use('/admin', adminRoutes);
 router.use('/receipts', receiptsRoutes);
 router.use('/webhooks', webhooksRoutes);

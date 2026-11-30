@@ -9,7 +9,8 @@ import {
   Dumbbell,
   Menu,
   X,
-  CalendarCheck
+  CalendarCheck,
+  Share2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../../shared/components/ThemeToggle/ThemeToggle';
@@ -150,7 +151,8 @@ export const OwnerLayout = () => {
     { to: '/owner/members', label: 'Members', icon: Users },
     { to: '/owner/plans', label: 'Membership Plans', icon: CreditCard },
     { to: '/owner/payments', label: 'Payments', icon: Receipt },
-    { to: '/owner/attendance', label: 'Mark Attendance', icon: CalendarCheck }
+    { to: '/owner/attendance', label: 'Mark Attendance', icon: CalendarCheck },
+    { to: '/owner/social-media', label: 'Social Media', icon: Share2 }
   ];
 
   return (
