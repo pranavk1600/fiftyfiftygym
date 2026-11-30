@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../context/ToastContext';
 import { apiClient } from '../../../shared/services/apiClient';
+import { clearTabAuth } from '../../../shared/utils/tabSession';
 import '../../../styles/screens/auth/dynamicGymLogin.css';
 
 export const GymSetupPasswordScreen = () => {
@@ -113,11 +114,7 @@ export const GymSetupPasswordScreen = () => {
       if (data?.success) {
         // Explicitly clear any tokens so user is NEVER auto-logged in
         try {
-          localStorage.removeItem('fiftyfifty_token');
-          localStorage.removeItem('fiftyfifty_user');
-          localStorage.removeItem('fiftyfifty_owner_token');
-          localStorage.removeItem('fiftyfifty_owner_user');
-          localStorage.removeItem('fiftyfifty_last_gym_slug');
+          clearTabAuth();
           sessionStorage.clear();
         } catch (_e) {}
 

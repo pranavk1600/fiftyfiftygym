@@ -44,6 +44,7 @@ const executeSuperAdminLogin = async (req, res, next) => {
   const secret = process.env.JWT_SECRET || 'fiftyfifty_jwt_super_secret_key_2026';
   const saEnvEmail = (process.env.SUPERADMIN_EMAIL || 'leopardxtechnology@gmail.com').toLowerCase().trim();
   const saEnvPassword = process.env.SUPERADMIN_INITIAL_PASSWORD || 'SuperAdmin#2026!FiftyFifty';
+  const reqTabId = req.headers['x-tab-id'] || req.body?.tabId || null;
 
   try {
     if (!email || !email.trim()) {
@@ -70,7 +71,8 @@ const executeSuperAdminLogin = async (req, res, next) => {
           email: superAdmin.email,
           role: superAdmin.role,
           gymId: null,
-          fullName: superAdmin.fullName
+          fullName: superAdmin.fullName,
+          tabId: reqTabId
         },
         secret,
         { expiresIn: '7d' }
@@ -124,7 +126,8 @@ const executeSuperAdminLogin = async (req, res, next) => {
         email: superAdmin.email,
         role: superAdmin.role,
         gymId: null,
-        fullName: superAdmin.fullName
+        fullName: superAdmin.fullName,
+        tabId: reqTabId
       },
       secret,
       { expiresIn: '7d' }
@@ -153,7 +156,8 @@ const executeSuperAdminLogin = async (req, res, next) => {
             email: superAdmin.email,
             role: superAdmin.role,
             gymId: null,
-            fullName: superAdmin.fullName
+            fullName: superAdmin.fullName,
+            tabId: reqTabId
           },
           secret,
           { expiresIn: '7d' }
@@ -179,6 +183,7 @@ const executeGymOwnerLogin = async (req, res, next) => {
   const digitsOnly = rawIdentifier.replace(/\D/g, '');
   const last10Digits = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
   const secret = process.env.JWT_SECRET || 'fiftyfifty_jwt_super_secret_key_2026';
+  const reqTabId = req.headers['x-tab-id'] || req.body?.tabId || null;
 
   try {
     if (!rawIdentifier) {
@@ -282,7 +287,8 @@ const executeGymOwnerLogin = async (req, res, next) => {
         role: gymOwner.role,
         gymId: gymOwner.gymId,
         gymSlug: gymOwner.gymSlug,
-        fullName: gymOwner.fullName
+        fullName: gymOwner.fullName,
+        tabId: reqTabId
       },
       secret,
       { expiresIn: '7d' }
@@ -324,7 +330,8 @@ const executeGymOwnerLogin = async (req, res, next) => {
           role: devOwner.role,
           gymId: devOwner.gymId,
           gymSlug: devOwner.gymSlug,
-          fullName: devOwner.fullName
+          fullName: devOwner.fullName,
+          tabId: reqTabId
         },
         secret,
         { expiresIn: '7d' }
@@ -347,6 +354,7 @@ const executeMemberLogin = async (req, res, next) => {
   try {
     const { email, password, gymSlug, slug, memberSlug } = req.body || {};
     const targetGymSlug = (gymSlug || slug || '').toLowerCase().trim();
+    const reqTabId = req.headers['x-tab-id'] || req.body?.tabId || null;
 
     if (!email || !email.trim()) {
       return ApiResponse.error(res, 'Email is required', 400);
@@ -456,7 +464,8 @@ const executeMemberLogin = async (req, res, next) => {
           gymId: memberUser.gymId,
           gymSlug: memberUser.gymSlug,
           memberSlug: memberUser.memberSlug,
-          fullName: memberUser.fullName
+          fullName: memberUser.fullName,
+          tabId: reqTabId
         },
         secret,
         { expiresIn: '7d' }
@@ -532,7 +541,8 @@ const executeMemberLogin = async (req, res, next) => {
         email: memberUser.email,
         role: memberUser.role,
         gymId: memberUser.gymId,
-        fullName: memberUser.fullName
+        fullName: memberUser.fullName,
+        tabId: reqTabId
       },
       secret,
       { expiresIn: '7d' }

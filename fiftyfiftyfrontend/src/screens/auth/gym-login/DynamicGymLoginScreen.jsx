@@ -21,6 +21,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { apiClient } from '../../../shared/services/apiClient';
 import { CommonLoginModal } from '../../../shared/components/CommonLoginModal/CommonLoginModal';
+import { setTabGymSlug } from '../../../shared/utils/tabSession';
 import '../../../styles/screens/auth/dynamicGymLogin.css';
 
 export const DynamicGymLoginScreen = () => {
@@ -163,9 +164,9 @@ export const DynamicGymLoginScreen = () => {
       };
 
       login(authenticatedUser, token);
-      try {
-        localStorage.setItem('fiftyfifty_last_gym_slug', authenticatedUser.gymSlug);
-      } catch (_e) {}
+      if (authenticatedUser.gymSlug) {
+        setTabGymSlug(authenticatedUser.gymSlug);
+      }
 
       showToast(`Welcome to ${gym?.name || 'Gym'} Owner Portal, ${user.fullName || 'Owner'}!`, 'success');
       navigate('/owner/dashboard');

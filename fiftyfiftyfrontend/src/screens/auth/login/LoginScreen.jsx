@@ -6,6 +6,7 @@ import { Button } from '../../../shared/components/Button/Button';
 import { Input } from '../../../shared/components/Input/Input';
 import { CommonLoginModal } from '../../../shared/components/CommonLoginModal/CommonLoginModal';
 import { apiClient } from '../../../shared/services/apiClient';
+import { setTabGymSlug } from '../../../shared/utils/tabSession';
 import '../../../styles/screens/auth/login.css';
 
 export const LoginScreen = ({ defaultRole }) => {
@@ -40,9 +41,7 @@ export const LoginScreen = ({ defaultRole }) => {
 
       login(user, token);
       if (user?.gymSlug || user?.gym_slug) {
-        try {
-          localStorage.setItem('fiftyfifty_last_gym_slug', user.gymSlug || user.gym_slug);
-        } catch (_e) {}
+        setTabGymSlug(user.gymSlug || user.gym_slug);
       }
       showToast(`Welcome back, ${user.fullName || 'User'}!`, 'success');
 

@@ -31,7 +31,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-gym-id']
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-gym-id', 'x-tab-id', 'tabId']
   })
 );
 

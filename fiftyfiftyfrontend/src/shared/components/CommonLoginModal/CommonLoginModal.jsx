@@ -7,6 +7,7 @@ import { Modal } from '../Modal/Modal';
 import { Button } from '../Button/Button';
 import { Input } from '../Input/Input';
 import { apiClient } from '../../services/apiClient';
+import { setTabGymSlug } from '../../utils/tabSession';
 
 export const CommonLoginModal = ({
   isOpen,
@@ -141,9 +142,7 @@ export const CommonLoginModal = ({
 
       login(user, token);
       if (user?.gymSlug || user?.gym_slug) {
-        try {
-          localStorage.setItem('fiftyfifty_last_gym_slug', user.gymSlug || user.gym_slug);
-        } catch (_e) {}
+        setTabGymSlug(user.gymSlug || user.gym_slug);
       }
       showToast(`Welcome back, ${user.fullName || 'User'}!`, 'success');
       handleClose();

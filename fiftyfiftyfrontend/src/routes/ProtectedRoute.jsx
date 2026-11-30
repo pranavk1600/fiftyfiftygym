@@ -15,12 +15,16 @@ export const ProtectedRoute = () => {
     if (location.pathname.startsWith('/admin') || location.pathname.startsWith('/superadmin')) {
       return <Navigate to="/superadmin/login" replace />;
     }
-    // If attempting to access Gym Owner protected paths, redirect to homepage with Sign In modal
+    // If attempting to access Gym Owner protected paths, redirect to Gym Owner login page
     if (location.pathname.startsWith('/owner')) {
-      return <Navigate to="/?signin=true" replace state={{ openSignIn: true }} />;
+      return <Navigate to="/admin/login" replace />;
     }
-    // Default safe redirect to homepage with Sign In modal
-    return <Navigate to="/?signin=true" replace state={{ openSignIn: true }} />;
+    // If attempting to access Member protected paths, redirect to Member login page
+    if (location.pathname.startsWith('/member')) {
+      return <Navigate to="/member/login" replace />;
+    }
+    // Default safe redirect to login
+    return <Navigate to="/admin/login" replace />;
   }
 
   return <Outlet />;
