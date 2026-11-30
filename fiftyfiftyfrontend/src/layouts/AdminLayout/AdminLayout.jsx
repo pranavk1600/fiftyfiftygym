@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Building2, LogOut, Dumbbell, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Building2, LogOut, Dumbbell, Menu, X, Share2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../../shared/components/ThemeToggle/ThemeToggle';
 
@@ -18,10 +18,10 @@ export const AdminLayout = () => {
     setIsMobileMenuOpen(false);
   };
 
-  // Only the two main modules required by Super Admin scope
   const navLinks = [
     { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/admin/gyms', label: 'Gym Management', icon: Building2 }
+    { to: '/admin/gyms', label: 'Gym Management', icon: Building2 },
+    { to: '/admin/social-media', label: 'Social Media', icon: Share2 }
   ];
 
   return (
