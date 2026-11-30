@@ -1,3 +1,5 @@
+import { getTabAuthToken, getTabId } from './tabSession';
+
 /**
  * Helper utilities for downloading and previewing official PDF receipts.
  * Handles binary Blob conversion, JWT authentication, and URL resolution.
@@ -19,13 +21,16 @@ export const downloadReceiptPdf = async (receipt) => {
   const rawUrl = receipt.downloadUrl || `/api/receipts/${receipt.id}/download`;
   const fullUrl = resolveReceiptUrl(rawUrl);
 
-  const token = localStorage.getItem('fiftyfifty_token') ||
-                localStorage.getItem('fiftyfifty_owner_token') ||
-                localStorage.getItem('fiftyfifty_member_token');
+  const token = getTabAuthToken();
+  const tabId = getTabId();
+
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (tabId) headers['x-tab-id'] = tabId;
 
   const response = await fetch(fullUrl, {
     method: 'GET',
-    headers: token ? { Authorization: `Bearer ${token}` } : {}
+    headers
   });
 
   if (!response.ok) {
@@ -68,13 +73,16 @@ export const previewReceiptPdf = async (receipt) => {
   const rawUrl = receipt.previewUrl || `/api/receipts/${receipt.id}/preview`;
   const fullUrl = resolveReceiptUrl(rawUrl);
 
-  const token = localStorage.getItem('fiftyfifty_token') ||
-                localStorage.getItem('fiftyfifty_owner_token') ||
-                localStorage.getItem('fiftyfifty_member_token');
+  const token = getTabAuthToken();
+  const tabId = getTabId();
+
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (tabId) headers['x-tab-id'] = tabId;
 
   const response = await fetch(fullUrl, {
     method: 'GET',
-    headers: token ? { Authorization: `Bearer ${token}` } : {}
+    headers
   });
 
   if (!response.ok) {

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getTabId, getTabAuthToken, clearTabAuth } from '../utils/tabSession';
 
 export const PRODUCTION_API_URL = 'https://fiftyfiftygym.onrender.com/api';
 
@@ -65,34 +66,21 @@ export const apiClient = axios.create({
   }
 });
 
-// Request interceptor to attach JWT token
+// Request interceptor to attach JWT token and tab identifier
 apiClient.interceptors.request.use(
   (config) => {
     const path = typeof window !== 'undefined' ? window.location.pathname : '';
     const url = config.url || '';
 
-    let token = localStorage.getItem('fiftyfifty_token');
-
-    // Role-isolated token lookup to prevent multi-tab session overwrites on localhost
-    if (url.startsWith('/admin') || url.startsWith('/superadmin') || path.startsWith('/admin') || path.startsWith('/superadmin')) {
-      const superadminToken = localStorage.getItem('fiftyfifty_superadmin_token');
-      if (superadminToken) {
-        token = superadminToken;
-      }
-    } else if (url.startsWith('/owner') || path.startsWith('/owner')) {
-      const ownerToken = localStorage.getItem('fiftyfifty_owner_token');
-      if (ownerToken) {
-        token = ownerToken;
-      }
-    } else if (url.startsWith('/member') || path.startsWith('/member')) {
-      const memberToken = localStorage.getItem('fiftyfifty_member_token');
-      if (memberToken) {
-        token = memberToken;
-      }
-    }
+    // Retrieve tab-scoped token from sessionStorage
+    const token = getTabAuthToken(url || path);
+    const tabId = getTabId();
 
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    if (tabId) {
+      config.headers['x-tab-id'] = tabId;
     }
     return config;
   },
@@ -103,29 +91,15 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    // Automatically purge invalid/expired sessions on 401 Unauthorized
+    // Automatically purge invalid/expired sessions on 401 Unauthorized for this tab only
     if (error.response?.status === 401) {
-      const lastGymSlug = localStorage.getItem('fiftyfifty_last_gym_slug');
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
-
-      if (path.startsWith('/admin') || path.startsWith('/superadmin')) {
-        localStorage.removeItem('fiftyfifty_superadmin_token');
-        localStorage.removeItem('fiftyfifty_superadmin_user');
-      } else if (path.startsWith('/owner')) {
-        localStorage.removeItem('fiftyfifty_owner_token');
-        localStorage.removeItem('fiftyfifty_owner_user');
-      } else if (path.startsWith('/member')) {
-        localStorage.removeItem('fiftyfifty_member_token');
-        localStorage.removeItem('fiftyfifty_member_user');
-      }
-      localStorage.removeItem('fiftyfifty_token');
-      localStorage.removeItem('fiftyfifty_user');
+      clearTabAuth();
 
       if (!path.includes('/login')) {
         if (path.startsWith('/admin') || path.startsWith('/superadmin')) {
           window.location.href = '/superadmin/login';
         } else if (path.startsWith('/owner')) {
-          localStorage.removeItem('fiftyfifty_last_gym_slug');
           window.location.href = '/?signin=true';
         } else {
           window.location.href = '/admin/login';

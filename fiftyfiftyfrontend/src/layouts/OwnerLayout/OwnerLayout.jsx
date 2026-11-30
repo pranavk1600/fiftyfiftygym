@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../../shared/components/ThemeToggle/ThemeToggle';
 import { apiClient } from '../../shared/services/apiClient';
 import { OwnerProfileModal } from './components/OwnerProfileModal';
+import { getTabGymSlug, setTabGymSlug } from '../../shared/utils/tabSession';
 
 export const OwnerLayout = () => {
   const { user, logout } = useAuth();
@@ -31,13 +32,11 @@ export const OwnerLayout = () => {
     slug: user?.gymSlug || user?.gym_slug || user?.gym?.slug || ''
   });
 
-  // Preserve authenticated owner's gym slug for browser refresh and logout flows
+  // Preserve authenticated owner's gym slug for browser refresh and logout flows (tab-isolated)
   useEffect(() => {
     const slug = user?.gymSlug || user?.gym_slug || user?.gym?.slug;
     if (slug) {
-      try {
-        localStorage.setItem('fiftyfifty_last_gym_slug', slug);
-      } catch (_e) {}
+      setTabGymSlug(slug);
     }
   }, [user]);
 
@@ -51,7 +50,7 @@ export const OwnerLayout = () => {
         user?.gym_slug ||
         user?.gymId ||
         user?.gym_id ||
-        localStorage.getItem('fiftyfifty_last_gym_slug');
+        getTabGymSlug();
 
       if (!identifier) return;
 
@@ -97,16 +96,8 @@ export const OwnerLayout = () => {
   }, [isMobileMenuOpen]);
 
   const handleLogout = () => {
-    // 1. Clear Gym Owner authentication token and session data
+    // 1. Clear Gym Owner authentication token and session data for this tab
     logout();
-    try {
-      localStorage.removeItem('fiftyfifty_owner_token');
-      localStorage.removeItem('fiftyfifty_owner_user');
-      localStorage.removeItem('fiftyfifty_token');
-      localStorage.removeItem('fiftyfifty_user');
-      localStorage.removeItem('fiftyfifty_last_gym_slug');
-      sessionStorage.clear();
-    } catch (_e) {}
 
     // 2. Redirect to LeopardxGyms public homepage and open the universal Sign In modal
     navigate('/?signin=true', { replace: true, state: { openSignIn: true } });
