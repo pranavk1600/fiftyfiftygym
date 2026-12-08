@@ -40,6 +40,62 @@ export async function runExcelColumnsMigration() {
       ALTER TABLE membership_receipts ADD COLUMN IF NOT EXISTS expiry_date DATE;
     `);
 
+    // 1c. Ensure Inquiries CRM tables
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS inquiries (
+        id VARCHAR(50) PRIMARY KEY,
+        gym_id VARCHAR(50) NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+        full_name VARCHAR(255) NOT NULL,
+        phone VARCHAR(50) NOT NULL,
+        email VARCHAR(255),
+        source VARCHAR(50) NOT NULL DEFAULT 'Walk-in',
+        fitness_goal VARCHAR(100),
+        interested_plan_id INTEGER REFERENCES membership_plans(id) ON DELETE SET NULL,
+        interested_plan_name VARCHAR(255),
+        status VARCHAR(50) NOT NULL DEFAULT 'NEW',
+        inquiry_count INTEGER NOT NULL DEFAULT 1,
+        first_inquiry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        last_inquiry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        next_follow_up_date DATE,
+        last_contacted_at TIMESTAMP WITH TIME ZONE,
+        notes TEXT,
+        converted_member_id VARCHAR(50) REFERENCES members(id) ON DELETE SET NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_inquiries_gym_id ON inquiries(gym_id);
+      CREATE INDEX IF NOT EXISTS idx_inquiries_gym_status ON inquiries(gym_id, status);
+      CREATE INDEX IF NOT EXISTS idx_inquiries_gym_phone ON inquiries(gym_id, phone);
+      CREATE INDEX IF NOT EXISTS idx_inquiries_followup ON inquiries(gym_id, next_follow_up_date);
+
+      CREATE TABLE IF NOT EXISTS inquiry_logs (
+        id SERIAL PRIMARY KEY,
+        inquiry_id VARCHAR(50) NOT NULL REFERENCES inquiries(id) ON DELETE CASCADE,
+        gym_id VARCHAR(50) NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+        log_type VARCHAR(50) NOT NULL DEFAULT 'INITIAL_INQUIRY',
+        inquiry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        status_at_time VARCHAR(50),
+        source VARCHAR(50),
+        interested_plan_name VARCHAR(255),
+        notes TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_inquiry_logs_inquiry_id ON inquiry_logs(inquiry_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_inquiry_logs_gym_id ON inquiry_logs(gym_id);
+
+      CREATE TABLE IF NOT EXISTS inquiry_message_templates (
+        id SERIAL PRIMARY KEY,
+        gym_id VARCHAR(50) NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+        template_key VARCHAR(50) NOT NULL,
+        title VARCHAR(100) NOT NULL,
+        body TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (gym_id, template_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_inquiry_templates_gym_id ON inquiry_message_templates(gym_id);
+    `);
+
     // 2. Add indices for optimal performance
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_members_custom_id ON members(custom_member_id);

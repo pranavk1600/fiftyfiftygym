@@ -78,9 +78,11 @@ export const EditMemberModal = ({
       if (!value || !value.trim()) error = 'Full name is required';
       else if (value.trim().length < 2) error = 'Name must be at least 2 characters';
     } else if (fieldName === 'phone') {
-      const digits = (value || '').replace(/\D/g, '');
-      if (!value || !value.trim()) error = 'Phone number is required';
-      else if (digits.length !== 10) error = 'Enter a valid 10-digit mobile number';
+      const trimmed = String(value || '').trim();
+      if (trimmed && trimmed.toUpperCase() !== 'N/A') {
+        const digits = trimmed.replace(/\D/g, '');
+        if (digits.length !== 10) error = 'Enter a valid 10-digit mobile number (or leave N/A)';
+      }
     } else if (fieldName === 'email') {
       if (value && String(value).trim()) {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -107,7 +109,7 @@ export const EditMemberModal = ({
   const handleChange = (fieldName, value) => {
     let cleanValue = value;
     if (fieldName === 'phone') {
-      cleanValue = String(value).replace(/\D/g, '').slice(0, 10);
+      cleanValue = String(value).toUpperCase() === 'N/A' ? 'N/A' : String(value).replace(/\D/g, '').slice(0, 10);
     }
     setForm((prev) => {
       const updated = { ...prev, [fieldName]: cleanValue };

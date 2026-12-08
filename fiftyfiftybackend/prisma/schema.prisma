@@ -287,3 +287,62 @@ model SocialMediaBannerAssignment {
   @@map("social_media_banner_assignments")
 }
 
+model Inquiry {
+  id                 String       @id @db.VarChar(50)
+  gymId              String       @map("gym_id") @db.VarChar(50)
+  fullName           String       @map("full_name") @db.VarChar(255)
+  phone              String       @db.VarChar(50)
+  email              String?      @db.VarChar(255)
+  source             String       @default("Walk-in") @db.VarChar(50)
+  fitnessGoal        String?      @map("fitness_goal") @db.VarChar(100)
+  interestedPlanId   Int?         @map("interested_plan_id")
+  interestedPlanName String?      @map("interested_plan_name") @db.VarChar(255)
+  status             String       @default("NEW") @db.VarChar(50)
+  inquiryCount       Int          @default(1) @map("inquiry_count")
+  firstInquiryDate   DateTime     @default(now()) @map("first_inquiry_date") @db.Date
+  lastInquiryDate    DateTime     @default(now()) @map("last_inquiry_date") @db.Date
+  nextFollowUpDate   DateTime?    @map("next_follow_up_date") @db.Date
+  lastContactedAt    DateTime?    @map("last_contacted_at") @db.Timestamptz(6)
+  notes              String?
+  convertedMemberId  String?      @map("converted_member_id") @db.VarChar(50)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  logs               InquiryLog[]
+
+  @@index([gymId], map: "idx_inquiries_gym_id")
+  @@index([gymId, status], map: "idx_inquiries_gym_status")
+  @@map("inquiries")
+}
+
+model InquiryLog {
+  id                 Int      @id @default(autoincrement())
+  inquiryId          String   @map("inquiry_id") @db.VarChar(50)
+  gymId              String   @map("gym_id") @db.VarChar(50)
+  logType            String   @default("INITIAL_INQUIRY") @map("log_type") @db.VarChar(50)
+  inquiryDate        DateTime @default(now()) @map("inquiry_date") @db.Date
+  statusAtTime       String?  @map("status_at_time") @db.VarChar(50)
+  source             String?  @db.VarChar(50)
+  interestedPlanName String?  @map("interested_plan_name") @db.VarChar(255)
+  notes              String?
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  inquiry            Inquiry  @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+
+  @@index([inquiryId], map: "idx_inquiry_logs_inquiry_id")
+  @@map("inquiry_logs")
+}
+
+model InquiryMessageTemplate {
+  id          Int      @id @default(autoincrement())
+  gymId       String   @map("gym_id") @db.VarChar(50)
+  templateKey String   @map("template_key") @db.VarChar(50)
+  title       String   @db.VarChar(100)
+  body        String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([gymId, templateKey])
+  @@index([gymId], map: "idx_inquiry_templates_gym_id")
+  @@map("inquiry_message_templates")
+}

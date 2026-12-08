@@ -1471,36 +1471,38 @@ router.put('/:id', async (req, res, next) => {
       status
     } = req.body || {};
 
-    // Check duplicate phone number under the same gym context (excluding current member)
-    if (phone && String(phone).trim() && gymId) {
+    // Check duplicate phone number under the same gym context (excluding current member & N/A placeholders)
+    if (phone && String(phone).trim() && String(phone).trim().toUpperCase() !== 'N/A' && gymId) {
       const cleanPhone = String(phone).replace(/\D/g, '');
-      const phoneCheckSql = `
-        SELECT id, full_name AS "fullName", phone
-        FROM members
-        WHERE gym_id = $1
-          AND id != $2
-          AND (
-            REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = $3
-            OR (LENGTH($3) = 10 AND REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = '91' || $3)
-            OR (LENGTH($3) >= 12 AND $3 LIKE '91%' AND REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = SUBSTRING($3 FROM 3))
-            OR phone = $4
-          )
-        LIMIT 1;
-      `;
-      const dupPhoneCheck = await db.query(phoneCheckSql, [gymId, id, cleanPhone, String(phone).trim()]);
-      if (dupPhoneCheck.rows.length > 0) {
-        const existing = dupPhoneCheck.rows[0];
-        const numericDisplayId = String(existing.id).replace(/\D/g, '') || existing.id;
-        return res.status(409).json({
-          success: false,
-          errorType: 'DUPLICATE_PHONE',
-          message: 'Number already exists, use a different number',
-          existingMember: {
-            name: existing.fullName,
-            customMemberId: numericDisplayId,
-            phone: existing.phone
-          }
-        });
+      if (cleanPhone.length >= 10) {
+        const phoneCheckSql = `
+          SELECT id, full_name AS "fullName", phone
+          FROM members
+          WHERE gym_id = $1
+            AND id != $2
+            AND (
+              REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = $3
+              OR (LENGTH($3) = 10 AND REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = '91' || $3)
+              OR (LENGTH($3) >= 12 AND $3 LIKE '91%' AND REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = SUBSTRING($3 FROM 3))
+              OR phone = $4
+            )
+          LIMIT 1;
+        `;
+        const dupPhoneCheck = await db.query(phoneCheckSql, [gymId, id, cleanPhone, String(phone).trim()]);
+        if (dupPhoneCheck.rows.length > 0) {
+          const existing = dupPhoneCheck.rows[0];
+          const numericDisplayId = String(existing.id).replace(/\D/g, '') || existing.id;
+          return res.status(409).json({
+            success: false,
+            errorType: 'DUPLICATE_PHONE',
+            message: 'Number already exists, use a different number',
+            existingMember: {
+              name: existing.fullName,
+              customMemberId: numericDisplayId,
+              phone: existing.phone
+            }
+          });
+        }
       }
     }
 

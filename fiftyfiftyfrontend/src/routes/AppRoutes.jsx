@@ -25,6 +25,7 @@ import GymManagementScreen from '../screens/admin/gym-management/GymManagementSc
 import AdminSocialMediaScreen from '../screens/admin/social-media/AdminSocialMediaScreen';
 import OwnerDashboardScreen from '../screens/owner/dashboard/OwnerDashboardScreen';
 import MemberManagementScreen from '../screens/owner/members/MemberManagementScreen';
+import InquiriesScreen from '../screens/owner/inquiries/InquiriesScreen';
 import PlanManagementScreen from '../screens/owner/plans/PlanManagementScreen';
 import AttendanceScreen from '../screens/owner/attendance/AttendanceScreen';
 import PaymentManagementScreen from '../screens/owner/payments/PaymentManagementScreen';
@@ -92,6 +93,7 @@ export const AppRoutes = () => {
             <Route path="/owner" element={<Navigate to="/owner/dashboard" replace />} />
             <Route path="/owner/dashboard" element={<OwnerDashboardScreen />} />
             <Route path="/owner/members" element={<MemberManagementScreen />} />
+            <Route path="/owner/inquiries" element={<InquiriesScreen />} />
             <Route path="/owner/plans" element={<PlanManagementScreen />} />
             <Route path="/owner/attendance" element={<AttendanceScreen />} />
             <Route path="/owner/payments" element={<PaymentManagementScreen />} />

@@ -1,4 +1,4 @@
-import { ForbiddenError } from '../exceptions/index.js';
+import { ForbiddenError, UnauthorizedError } from '../exceptions/index.js';
 import { ROLES } from '../constants/roles.constant.js';
 
 export const authorize = (...allowedRoles) => {
@@ -30,7 +30,7 @@ export const authorize = (...allowedRoles) => {
  */
 export const enforceGymIsolation = (req, res, next) => {
   if (!req.user) {
-    return next(new ForbiddenError('Authentication required for gym tenant access'));
+    return next(new UnauthorizedError('Session expired or authentication required for gym tenant access'));
   }
 
   const userRole = req.user.role;

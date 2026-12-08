@@ -11,7 +11,8 @@ export const AddMemberModal = ({
   isSubmitting,
   plans = [],
   nextId = '2106',
-  nextReceiptNo = '4372'
+  nextReceiptNo = '4372',
+  initialValues = null
 }) => {
   const getToday = () => new Date().toISOString().split('T')[0];
 
@@ -54,6 +55,35 @@ export const AddMemberModal = ({
       }));
     }
   }, [nextId]);
+
+  // Pre-fill from inquiry conversion when initialValues is provided
+  useEffect(() => {
+    if (!isOpen || !initialValues) return;
+    setForm((prev) => {
+      const next = {
+        ...prev,
+        name: initialValues.name || '',
+        phone: (initialValues.phone || '').replace(/\D/g, '').slice(0, 10),
+        email: initialValues.email || ''
+      };
+      if (initialValues.plan && plans.length > 0) {
+        const matched = plans.find((p) => p.name.toLowerCase() === String(initialValues.plan).toLowerCase());
+        if (matched) {
+          const days = matched.duration_days || matched.durationDays || 30;
+          const months = days >= 360 ? 12 : days >= 180 ? 6 : days >= 90 ? 3 : 1;
+          const price = parseFloat(matched.price) || 1200;
+          next.plan = matched.name;
+          next.membershipType = matched.name;
+          next.durationMonths = months;
+          next.totalAmount = price;
+          next.paidAmount = price;
+          next.balanceAmount = 0;
+          next.expiryDate = calculateEndDate(prev.joinDate, months);
+        }
+      }
+      return next;
+    });
+  }, [isOpen, initialValues, plans]);
 
   // Default to first created plan if available
   useEffect(() => {

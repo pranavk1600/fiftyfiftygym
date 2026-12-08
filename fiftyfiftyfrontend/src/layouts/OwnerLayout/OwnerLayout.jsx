@@ -10,7 +10,8 @@ import {
   Menu,
   X,
   CalendarCheck,
-  Share2
+  Share2,
+  ClipboardList
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../../shared/components/ThemeToggle/ThemeToggle';
@@ -140,6 +141,7 @@ export const OwnerLayout = () => {
   const navLinks = [
     { to: '/owner/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/owner/members', label: 'Members', icon: Users },
+    { to: '/owner/inquiries', label: 'Inquiries', icon: ClipboardList },
     { to: '/owner/plans', label: 'Membership Plans', icon: CreditCard },
     { to: '/owner/payments', label: 'Payments', icon: Receipt },
     { to: '/owner/attendance', label: 'Mark Attendance', icon: CalendarCheck },
