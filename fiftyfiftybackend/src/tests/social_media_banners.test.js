@@ -175,6 +175,7 @@ async function runSocialMediaTests() {
 
   let banner1Id = null;
   let bannerMultiId = null;
+  let bannerAllId = null;
   let bannerExpiredId = null;
 
   try {
@@ -330,6 +331,7 @@ async function runSocialMediaTests() {
       assert.strictEqual(res.status, 201);
       assert.ok(res.body.data.assignedGymsCount >= 3);
       assert.strictEqual(res.body.data.isAllGyms, true);
+      bannerAllId = res.body.data.id;
     });
 
     // Test 6: Gym Admin can download active banner
@@ -385,6 +387,99 @@ async function runSocialMediaTests() {
       assert.ok(downloadRes.body.message?.includes('expired'));
     });
 
+    // Test 7b: Renew Campaign Flow (Single & Multiple Renewals, Expiry Reset, No Duplicates, Gym Download)
+    await test('Super Admin can renew expired campaign for 7 days, preserving asset & assignments without duplicates', async () => {
+      // Ensure expired banner uses a valid data URI PNG so Gym Admin download works after renewal
+      await db.query(`
+        UPDATE social_media_banners
+        SET image_url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            cloudinary_public_id = 'test_cloud_id_renew_1'
+        WHERE id = $1;
+      `, [bannerExpiredId]);
+
+      const beforeCountRes = await db.query('SELECT COUNT(*)::INTEGER AS cnt FROM social_media_banners;');
+      const countBefore = beforeCountRes.rows[0].cnt;
+
+      // 1. Renew the expired campaign
+      const renewRes = await request('POST', `/api/admin/social-media/banners/${bannerExpiredId}/renew`, null, {
+        Authorization: `Bearer ${superAdminToken}`
+      });
+      assert.strictEqual(renewRes.status, 200, `Expected 200 on renew, got ${renewRes.status}: ${JSON.stringify(renewRes.body)}`);
+      assert.strictEqual(renewRes.body.success, true);
+
+      const renewed = renewRes.body.data;
+      assert.strictEqual(renewed.id, bannerExpiredId, 'Must update existing campaign ID without duplication');
+      assert.strictEqual(renewed.status, 'active');
+      assert.strictEqual(renewed.remainingDays, 7);
+      assert.strictEqual(renewed.renewalCount, 1);
+      assert.ok(renewed.startedAt);
+      assert.ok(renewed.lastRenewedAt);
+      assert.strictEqual(renewed.cloudinaryPublicId, 'test_cloud_id_renew_1');
+      assert.strictEqual(renewed.assignedGymsCount, 1);
+
+      // Verify exact 7-day duration from startedAt to expiresAt
+      const diffMs = new Date(renewed.expiresAt).getTime() - new Date(renewed.startedAt).getTime();
+      const diffDays = diffMs / (24 * 60 * 60 * 1000);
+      assert.ok(Math.abs(diffDays - 7) < 0.001, `Expected 7 day span, got ${diffDays}`);
+
+      // Verify NO duplicate campaign record was created
+      const afterCountRes = await db.query('SELECT COUNT(*)::INTEGER AS cnt FROM social_media_banners;');
+      assert.strictEqual(afterCountRes.rows[0].cnt, countBefore, 'No duplicate campaign row should be created');
+
+      // 2. Duplicate renewal guard: trying to renew an already-active campaign returns 409 Conflict
+      const dupRenewRes = await request('POST', `/api/admin/social-media/banners/${bannerExpiredId}/renew`, null, {
+        Authorization: `Bearer ${superAdminToken}`
+      });
+      assert.strictEqual(dupRenewRes.status, 409);
+
+      // 3. Assigned Gym A can now download the renewed campaign again
+      const dlActiveRes = await request('GET', `/api/owner/social-media/banners/${bannerExpiredId}/download`, null, {
+        Authorization: `Bearer ${gymAOwnerToken}`
+      });
+      assert.strictEqual(dlActiveRes.status, 200);
+      assert.ok(dlActiveRes.rawBuffer.length > 0);
+
+      // Unassigned Gym B still cannot access or download it
+      const dlGymB = await request('GET', `/api/owner/social-media/banners/${bannerExpiredId}/download`, null, {
+        Authorization: `Bearer ${gymBOwnerToken}`
+      });
+      assert.strictEqual(dlGymB.status, 404);
+
+      // 4. Gym Admin CANNOT call the Super Admin renew endpoint (403 Forbidden)
+      const ownerRenewAttempt = await request('POST', `/api/admin/social-media/banners/${bannerExpiredId}/renew`, null, {
+        Authorization: `Bearer ${gymAOwnerToken}`
+      });
+      assert.strictEqual(ownerRenewAttempt.status, 403);
+
+      // 5. Simulate expiry again after the renewed 7-day cycle
+      const secondPastExpiry = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      await db.query(`UPDATE social_media_banners SET expires_at = $1 WHERE id = $2;`, [secondPastExpiry, bannerExpiredId]);
+
+      const checkAutoExpire = await request('GET', `/api/owner/social-media/banners/${bannerExpiredId}/download`, null, {
+        Authorization: `Bearer ${gymAOwnerToken}`
+      });
+      assert.strictEqual(checkAutoExpire.status, 403, 'Renewed campaign must automatically expire again when expiresAt passes');
+
+      // 6. Second renewal works cleanly and increments renewalCount & renewalHistory
+      const secondRenewRes = await request('POST', `/api/admin/social-media/banners/${bannerExpiredId}/renew`, null, {
+        Authorization: `Bearer ${superAdminToken}`
+      });
+      assert.strictEqual(secondRenewRes.status, 200);
+      assert.strictEqual(secondRenewRes.body.data.status, 'active');
+      assert.strictEqual(secondRenewRes.body.data.remainingDays, 7);
+      assert.strictEqual(secondRenewRes.body.data.renewalCount, 2);
+      assert.strictEqual(secondRenewRes.body.data.renewalHistory.length, 2);
+
+      // Concurrent duplicate renewal request check on a newly expired banner:
+      await db.query(`UPDATE social_media_banners SET expires_at = $1, status = 'expired' WHERE id = $2;`, [secondPastExpiry, bannerExpiredId]);
+      const [c1, c2] = await Promise.all([
+        request('POST', `/api/admin/social-media/banners/${bannerExpiredId}/renew`, null, { Authorization: `Bearer ${superAdminToken}` }),
+        request('POST', `/api/admin/social-media/banners/${bannerExpiredId}/renew`, null, { Authorization: `Bearer ${superAdminToken}` })
+      ]);
+      const statuses = [c1.status, c2.status].sort();
+      assert.deepStrictEqual(statuses, [200, 409], 'Concurrent duplicate renewal requests must allow exactly one 200 and reject duplicate with 409');
+    });
+
     // Test 8: Security - Gym Admin CANNOT upload or delete banners
     await test('Gym Admin is forbidden from uploading or deleting banners', async () => {
       // Gym Admin attempts to upload banner
@@ -423,9 +518,10 @@ async function runSocialMediaTests() {
   } finally {
     // Clean up test data
     try {
-      await db.query('DELETE FROM social_media_banners WHERE id IN ($1, $2, $3)', [
+      await db.query('DELETE FROM social_media_banners WHERE id IN ($1, $2, $3, $4)', [
         banner1Id || '',
         bannerMultiId || '',
+        bannerAllId || '',
         bannerExpiredId || ''
       ]);
       await db.query('DELETE FROM gyms WHERE id IN ($1, $2, $3)', [gymIdA, gymIdB, gymIdC]);

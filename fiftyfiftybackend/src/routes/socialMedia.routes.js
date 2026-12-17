@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'crypto';
-import db from '../config/db.js';
+import db, { getClient } from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { authenticate, optionalAuthenticate } from '../middlewares/auth.middleware.js';
 import { authorize, enforceGymIsolation } from '../middlewares/rbac.middleware.js';
@@ -95,6 +95,10 @@ adminSocialMediaRouter.get('/banners', async (req, res, next) => {
         b.cloudinary_public_id AS "cloudinaryPublicId",
         b.uploaded_by AS "uploadedBy",
         TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+        TO_CHAR(COALESCE(b.started_at, b.created_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+        TO_CHAR(b.last_renewed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastRenewedAt",
+        COALESCE(b.renewal_count, 0)::INTEGER AS "renewalCount",
+        COALESCE(b.renewal_history, '[]'::jsonb) AS "renewalHistory",
         TO_CHAR(b.expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt",
         CASE 
           WHEN b.expires_at <= CURRENT_TIMESTAMP THEN 'expired'
@@ -112,7 +116,7 @@ adminSocialMediaRouter.get('/banners', async (req, res, next) => {
       LEFT JOIN social_media_banner_assignments a ON a.banner_id = b.id
       LEFT JOIN gyms g ON g.id = a.gym_id
       GROUP BY b.id
-      ORDER BY b.created_at DESC;
+      ORDER BY COALESCE(b.started_at, b.created_at) DESC, b.created_at DESC;
     `);
 
     const banners = bannersRes.rows.map((b) => {
@@ -167,6 +171,10 @@ adminSocialMediaRouter.get('/banners/:id', async (req, res, next) => {
         b.cloudinary_public_id AS "cloudinaryPublicId",
         b.uploaded_by AS "uploadedBy",
         TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+        TO_CHAR(COALESCE(b.started_at, b.created_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+        TO_CHAR(b.last_renewed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastRenewedAt",
+        COALESCE(b.renewal_count, 0)::INTEGER AS "renewalCount",
+        COALESCE(b.renewal_history, '[]'::jsonb) AS "renewalHistory",
         TO_CHAR(b.expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt",
         CASE 
           WHEN b.expires_at <= CURRENT_TIMESTAMP THEN 'expired'
@@ -284,21 +292,40 @@ adminSocialMediaRouter.post('/banners', handleBannerUpload, async (req, res, nex
       }
     }
 
-    // 3. Compute expiration timestamp (defaults to 7 days)
+    // 3. Compute expiration timestamp (defaults to 7 days) using PostgreSQL CURRENT_TIMESTAMP
     const validDays = Math.max(1, parseInt(durationDays, 10) || 7);
-    const expiresAt = new Date(Date.now() + validDays * 24 * 60 * 60 * 1000);
     const bannerId = `smb_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
     const uploadedBy = req.user?.id || req.user?.email || 'SUPER_ADMIN';
 
-    // 4. Insert into database transactionally
-    await db.query('BEGIN');
+    // 4. Insert into database transactionally using a dedicated client
+    let insertedBanner = null;
+    const client = await getClient();
     try {
-      await db.query(`
+      await client.query('BEGIN');
+      const insertRes = await client.query(`
         INSERT INTO social_media_banners (
           id, title, description, image_url, cloudinary_public_id,
-          uploaded_by, expires_at, status
+          uploaded_by, started_at, expires_at, status, renewal_count, renewal_history
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, 'active');
+        VALUES (
+          $1, $2, $3, $4, $5, $6,
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP + ($7::INTEGER * INTERVAL '1 day'),
+          'active',
+          0,
+          '[]'::jsonb
+        )
+        RETURNING
+          id,
+          title,
+          description,
+          image_url AS "imageUrl",
+          cloudinary_public_id AS "cloudinaryPublicId",
+          TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+          TO_CHAR(started_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+          TO_CHAR(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt",
+          status,
+          COALESCE(renewal_count, 0)::INTEGER AS "renewalCount";
       `, [
         bannerId,
         String(title).trim(),
@@ -306,37 +333,44 @@ adminSocialMediaRouter.post('/banners', handleBannerUpload, async (req, res, nex
         imageUrl,
         cloudinaryPublicId,
         uploadedBy,
-        expiresAt
+        validDays
       ]);
+      insertedBanner = insertRes.rows[0];
 
       // Insert gym assignments
       for (const gymId of selectedGymIds) {
-        await db.query(`
+        await client.query(`
           INSERT INTO social_media_banner_assignments (banner_id, gym_id)
           VALUES ($1, $2)
           ON CONFLICT (banner_id, gym_id) DO NOTHING;
         `, [bannerId, gymId]);
       }
 
-      await db.query('COMMIT');
+      await client.query('COMMIT');
     } catch (dbErr) {
-      await db.query('ROLLBACK');
+      await client.query('ROLLBACK').catch(() => {});
       // Clean up Cloudinary asset if DB write failed
       if (cloudinaryPublicId && !cloudinaryPublicId.startsWith('mock_')) {
         await deleteCloudinaryImage(cloudinaryPublicId).catch(() => {});
       }
       throw dbErr;
+    } finally {
+      client.release();
     }
 
-    console.log(`[Social Media Banner Upload Success] Banner "${title}" (ID: ${bannerId}) distributed to ${selectedGymIds.length} gym(s). Expires: ${expiresAt.toISOString()}`);
+    console.log(`[Social Media Banner Upload Success] Banner "${title}" (ID: ${bannerId}) distributed to ${selectedGymIds.length} gym(s). Expires: ${insertedBanner.expiresAt}`);
 
     return ApiResponse.success(res, {
-      id: bannerId,
-      title: String(title).trim(),
-      description,
-      imageUrl,
-      cloudinaryPublicId,
-      expiresAt: expiresAt.toISOString(),
+      id: insertedBanner.id,
+      title: insertedBanner.title,
+      description: insertedBanner.description,
+      imageUrl: insertedBanner.imageUrl,
+      cloudinaryPublicId: insertedBanner.cloudinaryPublicId,
+      createdAt: insertedBanner.createdAt,
+      startedAt: insertedBanner.startedAt,
+      lastRenewedAt: null,
+      renewalCount: insertedBanner.renewalCount,
+      expiresAt: insertedBanner.expiresAt,
       status: 'active',
       remainingDays: validDays,
       assignedGymsCount: selectedGymIds.length,
@@ -344,6 +378,139 @@ adminSocialMediaRouter.post('/banners', handleBannerUpload, async (req, res, nex
     }, `Banner uploaded and successfully distributed to ${selectedGymIds.length} gym(s)!`, 201);
   } catch (error) {
     next(error);
+  }
+});
+
+/**
+ * POST /api/admin/social-media/banners/:id/renew
+ * Renews an expired social media campaign for another 7 days without creating duplicates.
+ * Uses row-level locking (FOR UPDATE) to prevent duplicate concurrent renewal requests.
+ */
+adminSocialMediaRouter.post('/banners/:id/renew', async (req, res, next) => {
+  const client = await getClient();
+  try {
+    const { id } = req.params;
+    const renewedBy = req.user?.id || req.user?.email || 'SUPER_ADMIN';
+
+    await client.query('BEGIN');
+
+    // Lock the existing campaign record to prevent concurrent duplicate renewals
+    const existingRes = await client.query(`
+      SELECT
+        id,
+        title,
+        description,
+        image_url,
+        cloudinary_public_id,
+        created_at,
+        started_at,
+        last_renewed_at,
+        COALESCE(renewal_count, 0)::INTEGER AS renewal_count,
+        COALESCE(renewal_history, '[]'::jsonb) AS renewal_history,
+        expires_at,
+        status,
+        (expires_at <= CURRENT_TIMESTAMP) AS is_time_expired
+      FROM social_media_banners
+      WHERE id = $1
+      FOR UPDATE;
+    `, [id]);
+
+    if (existingRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return ApiResponse.error(res, 'Campaign not found or already deleted', 404);
+    }
+
+    const existing = existingRes.rows[0];
+    const isExpired = existing.status === 'expired' || existing.is_time_expired;
+
+    if (!isExpired) {
+      await client.query('ROLLBACK');
+      return ApiResponse.error(
+        res,
+        'This campaign is already active and has not expired yet.',
+        409
+      );
+    }
+
+    const nextRenewalCount = (existing.renewal_count || 0) + 1;
+    const nowIso = new Date().toISOString();
+    const historyEntry = {
+      renewalNumber: nextRenewalCount,
+      renewedAt: nowIso,
+      renewedBy,
+      previousStartedAt: existing.started_at
+        ? new Date(existing.started_at).toISOString()
+        : new Date(existing.created_at).toISOString(),
+      previousExpiresAt: new Date(existing.expires_at).toISOString()
+    };
+
+    // Update the existing campaign record in place:
+    // reset started_at to CURRENT_TIMESTAMP, set expires_at = CURRENT_TIMESTAMP + 7 days, set status = 'active'
+    const updateRes = await client.query(`
+      UPDATE social_media_banners
+      SET
+        started_at = CURRENT_TIMESTAMP,
+        expires_at = CURRENT_TIMESTAMP + INTERVAL '7 days',
+        last_renewed_at = CURRENT_TIMESTAMP,
+        renewal_count = COALESCE(renewal_count, 0) + 1,
+        renewal_history = COALESCE(renewal_history, '[]'::jsonb) || $2::jsonb,
+        status = 'active'
+      WHERE id = $1
+      RETURNING
+        id,
+        title,
+        description,
+        image_url AS "imageUrl",
+        cloudinary_public_id AS "cloudinaryPublicId",
+        uploaded_by AS "uploadedBy",
+        TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+        TO_CHAR(started_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+        TO_CHAR(last_renewed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastRenewedAt",
+        COALESCE(renewal_count, 0)::INTEGER AS "renewalCount",
+        COALESCE(renewal_history, '[]'::jsonb) AS "renewalHistory",
+        TO_CHAR(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt",
+        status,
+        GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - CURRENT_TIMESTAMP)) / 86400)::INTEGER) AS "remainingDays";
+    `, [id, JSON.stringify([historyEntry])]);
+
+    const updated = updateRes.rows[0];
+
+    // Fetch preserved gym assignments without modifying or duplicating them
+    const gymsRes = await client.query(`
+      SELECT g.id, g.name, g.slug, g.city
+      FROM social_media_banner_assignments a
+      INNER JOIN gyms g ON g.id = a.gym_id
+      WHERE a.banner_id = $1
+      ORDER BY g.name ASC;
+    `, [id]);
+
+    const totalGymsRes = await client.query('SELECT COUNT(*)::INTEGER AS count FROM gyms;');
+    const totalExistingGyms = totalGymsRes.rows[0]?.count || 0;
+
+    await client.query('COMMIT');
+
+    const assignedGyms = gymsRes.rows;
+    const assignedGymsCount = assignedGyms.length;
+    const isAllGyms = totalExistingGyms > 0 && assignedGymsCount >= totalExistingGyms;
+
+    console.log(`[Social Media Campaign Renewed] Campaign "${updated.title}" (ID: ${id}) renewed (#${updated.renewalCount}). New expiry: ${updated.expiresAt}`);
+
+    return ApiResponse.success(
+      res,
+      {
+        ...updated,
+        remainingDays: Math.min(7, Math.max(1, updated.remainingDays || 7)),
+        assignedGyms,
+        assignedGymsCount,
+        isAllGyms
+      },
+      `Campaign "${updated.title}" renewed for 7 days and reactivated for ${assignedGymsCount} gym(s)!`
+    );
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally {
+    client.release();
   }
 });
 
@@ -406,8 +573,11 @@ ownerSocialMediaRouter.get('/banners', async (req, res, next) => {
         b.description,
         b.image_url AS "imageUrl",
         TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+        TO_CHAR(COALESCE(b.started_at, b.created_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+        TO_CHAR(b.last_renewed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastRenewedAt",
+        COALESCE(b.renewal_count, 0)::INTEGER AS "renewalCount",
         TO_CHAR(b.expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt",
-        TO_CHAR(a.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
+        TO_CHAR(GREATEST(a.created_at, COALESCE(b.started_at, b.created_at)), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
         CASE 
           WHEN b.expires_at <= CURRENT_TIMESTAMP THEN 'expired'
           ELSE COALESCE(b.status, 'active')
@@ -416,7 +586,7 @@ ownerSocialMediaRouter.get('/banners', async (req, res, next) => {
       FROM social_media_banners b
       INNER JOIN social_media_banner_assignments a ON a.banner_id = b.id
       WHERE a.gym_id = $1
-      ORDER BY b.created_at DESC;
+      ORDER BY COALESCE(b.started_at, b.created_at) DESC, b.created_at DESC;
     `, [gymId]);
 
     return ApiResponse.success(res, result.rows, 'Assigned social media banners retrieved');
@@ -446,8 +616,11 @@ ownerSocialMediaRouter.get('/banners/:id', async (req, res, next) => {
         b.description,
         b.image_url AS "imageUrl",
         TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+        TO_CHAR(COALESCE(b.started_at, b.created_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+        TO_CHAR(b.last_renewed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastRenewedAt",
+        COALESCE(b.renewal_count, 0)::INTEGER AS "renewalCount",
         TO_CHAR(b.expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt",
-        TO_CHAR(a.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
+        TO_CHAR(GREATEST(a.created_at, COALESCE(b.started_at, b.created_at)), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "receivedAt",
         CASE 
           WHEN b.expires_at <= CURRENT_TIMESTAMP THEN 'expired'
           ELSE COALESCE(b.status, 'active')
@@ -480,6 +653,8 @@ ownerSocialMediaRouter.get('/banners/:id/download', async (req, res, next) => {
     if (!gymId) {
       return ApiResponse.error(res, 'Gym authentication context required', 403);
     }
+
+    await syncExpiredBanners();
 
     const result = await db.query(`
       SELECT 

@@ -344,6 +344,22 @@
   color: var(--color-danger, #DC2626);
 }
 
+.btn-card-action.renew {
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand-primary, #FF6B00);
+  background: var(--brand-primary-soft, #FFF3E8);
+  border: 1px solid var(--brand-primary-soft-border, rgba(255, 107, 0, 0.25));
+}
+
+.btn-card-action.renew:hover {
+  background: var(--brand-primary, #FF6B00);
+  color: #FFFFFF;
+  border-color: var(--brand-primary, #FF6B00);
+}
+
 /* Empty State */
 .admin-sm-empty {
   text-align: center;
