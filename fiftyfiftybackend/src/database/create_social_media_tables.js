@@ -18,9 +18,22 @@ export async function runSocialMediaTablesMigration() {
         cloudinary_public_id VARCHAR(255),
         uploaded_by VARCHAR(50),
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        last_renewed_at TIMESTAMP WITH TIME ZONE,
+        renewal_count INTEGER DEFAULT 0,
+        renewal_history JSONB DEFAULT '[]'::jsonb,
         expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
         status VARCHAR(50) DEFAULT 'active'
       );
+    `);
+
+    // 1b. Safely add renewal tracking columns to existing installations
+    await client.query(`
+      ALTER TABLE social_media_banners ADD COLUMN IF NOT EXISTS started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+      ALTER TABLE social_media_banners ADD COLUMN IF NOT EXISTS last_renewed_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE social_media_banners ADD COLUMN IF NOT EXISTS renewal_count INTEGER DEFAULT 0;
+      ALTER TABLE social_media_banners ADD COLUMN IF NOT EXISTS renewal_history JSONB DEFAULT '[]'::jsonb;
+      UPDATE social_media_banners SET started_at = created_at WHERE started_at IS NULL;
     `);
 
     // 2. Create social_media_banner_assignments table

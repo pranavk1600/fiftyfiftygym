@@ -262,6 +262,10 @@ model SocialMediaBanner {
   cloudinaryPublicId String?   @map("cloudinary_public_id") @db.VarChar(255)
   uploadedBy         String?   @map("uploaded_by") @db.VarChar(50)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt          DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  lastRenewedAt      DateTime? @map("last_renewed_at") @db.Timestamptz(6)
+  renewalCount       Int       @default(0) @map("renewal_count")
+  renewalHistory     Json      @default("[]") @map("renewal_history")
   expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
   status             String    @default("active") @db.VarChar(50)
 

@@ -396,7 +396,7 @@ export const GymResetPasswordScreen = () => {
                           />
                         </div>
                         {/* Requirements checklist */}
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 8px', marginTop: 8 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))', gap: '4px 8px', marginTop: 8 }}>
                           {criteria.map((c, i) => (
                             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', color: c.met ? '#22C55E' : '#64748B' }}>
                               {c.met ? <Check size={12} /> : <X size={12} />}

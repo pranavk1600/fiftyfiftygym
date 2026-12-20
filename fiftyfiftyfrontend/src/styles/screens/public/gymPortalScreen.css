@@ -302,6 +302,9 @@
   font-size: 0.785rem;
   font-weight: 600;
   margin-bottom: 16px;
+  max-width: 100%;
+  flex-wrap: wrap;
+  word-break: break-word;
 }
 
 .gym-hero-title {
@@ -336,13 +339,16 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #F1F5F9;
   font-size: 0.85rem;
   font-weight: 500;
+  max-width: 100%;
+  text-align: left;
+  word-break: break-word;
 }
 
 /* Hero Action CTAs */
@@ -539,7 +545,7 @@
 
 .gym-plans-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 28px;
   align-items: stretch;
 }
@@ -842,8 +848,45 @@
 }
 
 @media (max-width: 640px) {
+  .gym-portal-navbar {
+    height: 62px;
+  }
+
+  .gym-portal-nav-inner {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .gym-portal-nav-left {
+    gap: 8px;
+  }
+
+  .gym-nav-divider {
+    display: none;
+  }
+
+  .gym-portal-nav-title {
+    font-size: 0.95rem;
+    max-width: 120px;
+  }
+
+  .btn-gym-nav-join {
+    padding: 7px 12px;
+    font-size: 0.78rem;
+  }
+
   .gym-portal-hero {
-    padding: 50px 16px 45px;
+    padding: 40px 14px 36px;
+  }
+
+  .gym-hero-logo-img,
+  .gym-hero-logo-placeholder {
+    width: 96px;
+    height: 96px;
+  }
+
+  .gym-portal-main {
+    padding: 40px 14px 56px;
   }
 
   .gym-hero-actions {

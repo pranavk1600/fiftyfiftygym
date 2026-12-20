@@ -1,44 +1,63 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute from './ProtectedRoute';
 import RoleRoute from './RoleRoute';
 
-// Layouts
+// Eager public entry for fastest LCP
+import LandingScreen from '../screens/public/LandingScreen';
+
+// Layouts (lightweight shells)
 import AuthLayout from '../layouts/AuthLayout/AuthLayout';
 import AdminLayout from '../layouts/AdminLayout/AdminLayout';
 import OwnerLayout from '../layouts/OwnerLayout/OwnerLayout';
 import MemberLayout from '../layouts/MemberLayout/MemberLayout';
 
-// Screens
-import LandingScreen from '../screens/public/LandingScreen';
-import GymPortalScreen from '../screens/public/GymPortalScreen';
-import LoginScreen from '../screens/auth/login/LoginScreen';
-import DynamicGymLoginScreen from '../screens/auth/gym-login/DynamicGymLoginScreen';
-import GymSetupPasswordScreen from '../screens/auth/gym-setup-password/GymSetupPasswordScreen';
-import GymResetPasswordScreen from '../screens/auth/gym-reset-password/GymResetPasswordScreen';
-import ResetPasswordScreen from '../screens/auth/reset-password/ResetPasswordScreen';
-import DynamicMemberLoginScreen from '../screens/auth/member-login/DynamicMemberLoginScreen';
-import MemberSetupPasswordScreen from '../screens/auth/member-setup-password/MemberSetupPasswordScreen';
-import MemberResetPasswordScreen from '../screens/auth/member-reset-password/MemberResetPasswordScreen';
-import AdminDashboardScreen from '../screens/admin/dashboard/AdminDashboardScreen';
-import GymManagementScreen from '../screens/admin/gym-management/GymManagementScreen';
-import AdminSocialMediaScreen from '../screens/admin/social-media/AdminSocialMediaScreen';
-import OwnerDashboardScreen from '../screens/owner/dashboard/OwnerDashboardScreen';
-import MemberManagementScreen from '../screens/owner/members/MemberManagementScreen';
-import InquiriesScreen from '../screens/owner/inquiries/InquiriesScreen';
-import PlanManagementScreen from '../screens/owner/plans/PlanManagementScreen';
-import AttendanceScreen from '../screens/owner/attendance/AttendanceScreen';
-import PaymentManagementScreen from '../screens/owner/payments/PaymentManagementScreen';
-import NotificationsScreen from '../screens/owner/notifications/NotificationsScreen';
-import OwnerSocialMediaScreen from '../screens/owner/social-media/OwnerSocialMediaScreen';
-import MemberDashboardScreen from '../screens/member/dashboard/MemberDashboardScreen';
-import MemberAttendanceHistoryScreen from '../screens/member/attendance-history/MemberAttendanceHistoryScreen';
-import MemberPaymentHistoryScreen from '../screens/member/payment-history/MemberPaymentHistoryScreen';
-import MemberProfileScreen from '../screens/member/profile/MemberProfileScreen';
+// Lazy-loaded Route Screens for optimal mobile bundle chunking
+const GymPortalScreen = lazy(() => import('../screens/public/GymPortalScreen'));
+const LoginScreen = lazy(() => import('../screens/auth/login/LoginScreen'));
+const DynamicGymLoginScreen = lazy(() => import('../screens/auth/gym-login/DynamicGymLoginScreen'));
+const GymSetupPasswordScreen = lazy(() => import('../screens/auth/gym-setup-password/GymSetupPasswordScreen'));
+const GymResetPasswordScreen = lazy(() => import('../screens/auth/gym-reset-password/GymResetPasswordScreen'));
+const ResetPasswordScreen = lazy(() => import('../screens/auth/reset-password/ResetPasswordScreen'));
+const DynamicMemberLoginScreen = lazy(() => import('../screens/auth/member-login/DynamicMemberLoginScreen'));
+const MemberSetupPasswordScreen = lazy(() => import('../screens/auth/member-setup-password/MemberSetupPasswordScreen'));
+const MemberResetPasswordScreen = lazy(() => import('../screens/auth/member-reset-password/MemberResetPasswordScreen'));
+const AdminDashboardScreen = lazy(() => import('../screens/admin/dashboard/AdminDashboardScreen'));
+const GymManagementScreen = lazy(() => import('../screens/admin/gym-management/GymManagementScreen'));
+const AdminSocialMediaScreen = lazy(() => import('../screens/admin/social-media/AdminSocialMediaScreen'));
+const OwnerDashboardScreen = lazy(() => import('../screens/owner/dashboard/OwnerDashboardScreen'));
+const MemberManagementScreen = lazy(() => import('../screens/owner/members/MemberManagementScreen'));
+const InquiriesScreen = lazy(() => import('../screens/owner/inquiries/InquiriesScreen'));
+const PlanManagementScreen = lazy(() => import('../screens/owner/plans/PlanManagementScreen'));
+const AttendanceScreen = lazy(() => import('../screens/owner/attendance/AttendanceScreen'));
+const PaymentManagementScreen = lazy(() => import('../screens/owner/payments/PaymentManagementScreen'));
+const NotificationsScreen = lazy(() => import('../screens/owner/notifications/NotificationsScreen'));
+const OwnerSocialMediaScreen = lazy(() => import('../screens/owner/social-media/OwnerSocialMediaScreen'));
+const MemberDashboardScreen = lazy(() => import('../screens/member/dashboard/MemberDashboardScreen'));
+const MemberAttendanceHistoryScreen = lazy(() => import('../screens/member/attendance-history/MemberAttendanceHistoryScreen'));
+const MemberPaymentHistoryScreen = lazy(() => import('../screens/member/payment-history/MemberPaymentHistoryScreen'));
+const MemberProfileScreen = lazy(() => import('../screens/member/profile/MemberProfileScreen'));
+
+const RouteLoader = () => (
+  <div style={{
+    minHeight: '60vh',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 24,
+    color: 'var(--text-secondary)'
+  }}>
+    <span className="table-loading-spinner" />
+    <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>Loading workspace...</span>
+  </div>
+);
 
 export const AppRoutes = () => {
   return (
-    <Routes>
+    <Suspense fallback={<RouteLoader />}>
+      <Routes>
       {/* 1. Public SaaS Landing Page */}
       <Route path="/" element={<LandingScreen />} />
 
@@ -116,7 +135,8 @@ export const AppRoutes = () => {
 
       {/* Catch-all Fallback */}
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 };
 

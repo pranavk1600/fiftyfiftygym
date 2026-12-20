@@ -619,7 +619,7 @@ export const LandingScreen = () => {
       {/* ====================================================================
           WHY CHOOSE LEOPARDXGYMS
           ==================================================================== */}
-      <section id="why-us" className="landing-section" style={{ background: 'var(--bg-surface-elevated)', borderRadius: 28, padding: '70px 24px', margin: '20px auto 80px' }}>
+      <section id="why-us" className="landing-section landing-section-surface" style={{ background: 'var(--bg-surface-elevated)', borderRadius: 28, padding: '70px 24px', margin: '20px auto 80px' }}>
         <div className="section-header">
           <span className="section-tag">The Leopardx Advantage</span>
           <h2 className="section-title">Why Fitness Leaders Choose LeopardxGyms</h2>
@@ -781,7 +781,7 @@ export const LandingScreen = () => {
       {/* ====================================================================
           PRICING & TIERS SECTION
           ==================================================================== */}
-      <section id="pricing" className="landing-section" style={{ background: 'var(--bg-surface-elevated)', borderRadius: 28, padding: '70px 24px', margin: '20px auto 80px' }}>
+      <section id="pricing" className="landing-section landing-section-surface" style={{ background: 'var(--bg-surface-elevated)', borderRadius: 28, padding: '70px 24px', margin: '20px auto 80px' }}>
         <div className="section-header">
           <span className="section-tag">Transparent Subscriptions</span>
           <h2 className="section-title">Straightforward Platform Pricing</h2>

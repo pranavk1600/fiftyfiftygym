@@ -27,6 +27,7 @@ import { InquiryWhatsAppModal } from './components/InquiryWhatsAppModal';
 import { InquiryTemplatesModal } from './components/InquiryTemplatesModal';
 import { CustomAlertModal } from '../members/components/CustomAlertModal';
 import { AddMemberModal } from '../members/components/AddMemberModal';
+import '../members/styles/memberManagement.css';
 
 export const InquiriesScreen = () => {
   const { showToast } = useToast();
@@ -434,7 +435,7 @@ export const InquiriesScreen = () => {
       </div>
 
       {/* KPI Strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 16 }}>
         <StatCard title="Total Inquiries" value={summary.total} icon={Users} subtitle="All recorded prospects" />
         <StatCard title="Follow-Ups Due" value={summary.dueTodayOrOverdue} icon={Clock} subtitle="Scheduled today or overdue" />
         <StatCard title="Repeat Visitors" value={summary.repeatVisitors} icon={Repeat} subtitle="Inquired 2+ times" />
@@ -455,7 +456,7 @@ export const InquiriesScreen = () => {
           flexWrap: 'wrap'
         }}
       >
-        <div style={{ flex: '1 1 300px', maxWidth: 480, position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0, maxWidth: 480, width: '100%', position: 'relative', display: 'flex', alignItems: 'center' }}>
           <Search size={18} color="var(--text-muted)" style={{ position: 'absolute', left: 14, pointerEvents: 'none' }} />
           <input
             type="text"
@@ -514,8 +515,8 @@ export const InquiriesScreen = () => {
         })}
       </div>
 
-      {/* Table */}
-      <div className="member-table-container">
+      {/* Table (Desktop/Tablet) */}
+      <div className="member-table-container inquiries-desktop-only-table">
         <Table
           columns={columns}
           data={filteredInquiries}
@@ -527,6 +528,190 @@ export const InquiriesScreen = () => {
                 : 'No inquiries match your current filter.'
           }
         />
+      </div>
+
+      {/* Mobile-First Inquiry Cards View (<= 768px) */}
+      <div className="member-mobile-list">
+        {isLoading ? (
+          <div className="member-mobile-empty">Loading inquiries...</div>
+        ) : filteredInquiries.length === 0 ? (
+          <div className="member-mobile-empty">
+            {inquiries.length === 0
+              ? "No inquiries recorded yet. Tap 'Add Inquiry' to log your first walk-in or lead."
+              : 'No inquiries match your current filter.'}
+          </div>
+        ) : (
+          filteredInquiries.map((inq) => {
+            const meta = INQUIRY_STATUS_META[inq.status] || INQUIRY_STATUS_META.NEW;
+            const visitCount = inq.inquiryCount || 1;
+
+            return (
+              <div key={inq.id} className="member-mobile-card">
+                {/* Top Header Row: Name + Source/Visits Pills + Status Selector Pill */}
+                <div className="member-mobile-card-top">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <button
+                      type="button"
+                      onClick={() => setDetailInquiry(inq)}
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '0.98rem',
+                        color: 'var(--text-primary)',
+                        textAlign: 'left',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        maxWidth: '100%',
+                        display: 'block'
+                      }}
+                    >
+                      {inq.name}
+                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                      <span className="badge-excel-id" style={{ margin: 0, fontSize: '0.75rem', padding: '2px 8px' }}>
+                        {inq.source || 'Walk-in'}
+                      </span>
+                      <span
+                        className="receipt-no-link"
+                        style={{
+                          margin: 0,
+                          fontSize: '0.75rem',
+                          padding: '2px 8px',
+                          background: visitCount > 1 ? 'rgba(255, 107, 0, 0.12)' : 'var(--bg-surface-elevated)',
+                          color: visitCount > 1 ? 'var(--brand-primary)' : 'var(--text-secondary)',
+                          borderColor: visitCount > 1 ? 'rgba(255, 107, 0, 0.3)' : 'var(--border-subtle)'
+                        }}
+                      >
+                        {visitCount}x {visitCount === 1 ? 'Visit' : 'Visits'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <select
+                    value={inq.status}
+                    onChange={(e) => handleQuickStatusChange(inq, e.target.value)}
+                    aria-label={`Status for ${inq.name}`}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 14,
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      color: meta.color,
+                      background: meta.bg,
+                      border: `1px solid ${meta.border}`,
+                      flexShrink: 0
+                    }}
+                  >
+                    {Object.entries(INQUIRY_STATUS_META).map(([k, v]) => (
+                      <option key={k} value={k} style={{ color: '#111827', background: '#fff' }}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2x2 Key Metadata Box */}
+                <div className="member-mobile-meta-grid">
+                  <div>
+                    <span className="mm-label">Interested Plan</span>
+                    <div className="mm-val" style={{ color: 'var(--brand-primary)' }}>
+                      {inq.interestedPlanName || 'Not decided'}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="mm-label">Phone</span>
+                    <div className="mm-val">{inq.phone || '—'}</div>
+                  </div>
+                  <div>
+                    <span className="mm-label">Last Inquired</span>
+                    <div className="mm-val">{formatExcelDate(inq.lastInquiryDate) || '—'}</div>
+                  </div>
+                  <div>
+                    <span className="mm-label">Follow-Up</span>
+                    <div
+                      className="mm-val"
+                      style={{ color: inq.isFollowUpDue ? '#DC2626' : 'var(--text-primary)' }}
+                    >
+                      {inq.nextFollowUpDate
+                        ? `${formatExcelDate(inq.nextFollowUpDate)}${inq.isFollowUpDue ? ' • Due' : ''}`
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Email / Notes Summary Strip */}
+                {(inq.email || inq.notes) && (
+                  <div className="member-mobile-amounts" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                    {inq.email && (
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                        Email: <strong style={{ color: 'var(--text-primary)' }}>{inq.email}</strong>
+                      </span>
+                    )}
+                    {inq.notes && (
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                        Note: {inq.notes}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Action Buttons */}
+                <div className="member-mobile-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setDetailInquiry(inq)}
+                  >
+                    <Eye size={13} /> History
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setFormModal({ isOpen: true, mode: 'repeat', inquiry: inq })}
+                    style={{ color: 'var(--brand-primary)', borderColor: 'rgba(255, 107, 0, 0.35)' }}
+                  >
+                    <Repeat size={13} /> +1 Visit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setWhatsAppInquiry(inq)}
+                    style={{ color: '#15803D', borderColor: 'rgba(22, 163, 74, 0.4)', background: 'rgba(22, 163, 74, 0.08)' }}
+                  >
+                    <MessageCircle size={13} /> WhatsApp
+                  </button>
+                  {inq.status !== 'CONVERTED' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setConvertTarget(inq)}
+                      style={{ color: '#2563EB', borderColor: 'rgba(37, 99, 235, 0.3)' }}
+                    >
+                      <UserCheck size={13} /> Convert
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setFormModal({ isOpen: true, mode: 'edit', inquiry: inq })}
+                  >
+                    <Edit2 size={13} /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleDelete(inq)}
+                    aria-label="Delete Inquiry"
+                    style={{ color: 'var(--color-danger, #EF4444)', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
 
       {/* Modals */}

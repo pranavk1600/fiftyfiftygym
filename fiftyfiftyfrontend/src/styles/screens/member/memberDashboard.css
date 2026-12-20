@@ -10,18 +10,22 @@
 }
 
 .member-plan-name {
-  font-size: 1.85rem;
+  font-size: clamp(1.35rem, 3.5vw, 1.85rem);
   font-weight: 800;
   color: var(--brand-primary);
   margin-top: 8px;
   font-family: var(--font-display);
 }
 
+.member-hero-location {
+  text-align: right;
+}
+
 .member-hero-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  margin-top: 32px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 14px;
+  margin-top: 28px;
   padding-top: 20px;
   border-top: 1px solid var(--border-subtle);
 }
@@ -31,4 +35,22 @@
   padding: 14px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 640px) {
+  .member-card-hero {
+    padding: 20px 16px;
+    border-radius: var(--radius-lg);
+  }
+
+  .member-hero-location {
+    text-align: left;
+  }
+
+  .member-hero-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 20px;
+    padding-top: 16px;
+  }
 }

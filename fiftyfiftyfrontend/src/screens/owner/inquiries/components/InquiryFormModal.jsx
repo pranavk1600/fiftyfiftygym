@@ -139,7 +139,7 @@ export const InquiryFormModal = ({
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {mode !== 'repeat' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
             <div className="input-group">
               <label className="input-label">
                 Full Name <span className="label-required">*</span>
@@ -172,7 +172,7 @@ export const InquiryFormModal = ({
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: mode !== 'repeat' ? '1fr 1fr' : '1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
           {mode !== 'repeat' && (
             <div className="input-group">
               <label className="input-label">Email (Optional)</label>
@@ -265,7 +265,7 @@ export const InquiryFormModal = ({
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: mode === 'create' ? 'repeat(3, 1fr)' : '1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 12 }}>
           {mode === 'create' && (
             <div className="input-group">
               <label className="input-label">Inquiry Date</label>

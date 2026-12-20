@@ -5,7 +5,7 @@ import multer from 'multer';
 import db, { getClient } from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { optionalAuthenticate, authenticate } from '../middlewares/auth.middleware.js';
-import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { authorize, enforceGymIsolation } from '../middlewares/rbac.middleware.js';
 import { calculateMembershipEndDate } from '../utils/dateUtils.js';
 import { sendMemberInvitationEmail, sendMemberRenewalEmail } from '../services/email.service.js';
 import { generateMembershipReceiptPdf } from '../services/pdf.service.js';
@@ -48,6 +48,18 @@ const handleCsvUpload = (req, res, next) => {
 };
 
 router.use(optionalAuthenticate, enforceGymIsolation);
+
+// Prevent MEMBER tokens from accessing owner/admin member directory or write endpoints
+router.use((req, res, next) => {
+  if (req.user?.role === ROLES.MEMBER) {
+    const p = req.path || '';
+    if (p.startsWith('/me/') || /^\/[^/]+\/receipts$/.test(p)) {
+      return next();
+    }
+    return ApiResponse.error(res, 'Forbidden: Member accounts can only access their own profile and receipts', 403);
+  }
+  return authorize(ROLES.SUPER_ADMIN, ROLES.PLATFORM_ADMIN, ROLES.GYM_OWNER)(req, res, next);
+});
 
 const resolveGymId = async (req) => {
   let gymId = req.gymId || req.user?.gymId || req.headers['x-gym-id'];
@@ -823,6 +835,81 @@ router.get('/me/profile', authenticate, async (req, res, next) => {
       gymSlug: row.gymSlug,
       visitsThisMonth: parseInt(row.visitsThisMonth || '0', 10)
     }, 'Member profile retrieved successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PUT /api/members/me/profile - Authenticated Member updates own contact info
+router.put('/me/profile', authenticate, async (req, res, next) => {
+  try {
+    const memberId = req.user?.memberId || req.user?.id;
+    if (!memberId) {
+      return ApiResponse.error(res, 'Member identity not found in token', 401);
+    }
+
+    const { fullName, phone, email } = req.body || {};
+    if (!fullName || !String(fullName).trim()) {
+      return ApiResponse.error(res, 'Full name is required', 400);
+    }
+
+    const cleanPhone = phone ? String(phone).trim() : null;
+    const cleanEmail = email ? String(email).trim().toLowerCase() : null;
+
+    const updRes = await db.query(
+      `UPDATE members
+       SET full_name = $1,
+           phone = COALESCE($2, phone),
+           email = COALESCE($3, email),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4
+       RETURNING id, full_name AS "fullName", phone, email`,
+      [String(fullName).trim(), cleanPhone, cleanEmail, memberId]
+    );
+
+    if (updRes.rows.length === 0) {
+      return ApiResponse.error(res, 'Member profile not found', 404);
+    }
+
+    return ApiResponse.success(res, updRes.rows[0], 'Profile updated successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/members/me/change-password - Authenticated Member updates own password
+router.post('/me/change-password', authenticate, async (req, res, next) => {
+  try {
+    const memberId = req.user?.memberId || req.user?.id;
+    if (!memberId) {
+      return ApiResponse.error(res, 'Member identity not found in token', 401);
+    }
+
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return ApiResponse.error(res, 'Current password and new password are required', 400);
+    }
+    if (String(newPassword).length < 6) {
+      return ApiResponse.error(res, 'New password must be at least 6 characters long', 400);
+    }
+
+    const memRes = await db.query('SELECT id, password_hash FROM members WHERE id = $1 LIMIT 1', [memberId]);
+    if (memRes.rows.length === 0) {
+      return ApiResponse.error(res, 'Member account not found', 404);
+    }
+
+    const row = memRes.rows[0];
+    if (row.password_hash) {
+      const isMatch = await bcrypt.compare(currentPassword, row.password_hash).catch(() => false);
+      if (!isMatch) {
+        return ApiResponse.error(res, 'Current password is incorrect', 401);
+      }
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await db.query('UPDATE members SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [newHash, memberId]);
+
+    return ApiResponse.success(res, { updated: true }, 'Password updated successfully!');
   } catch (error) {
     next(error);
   }

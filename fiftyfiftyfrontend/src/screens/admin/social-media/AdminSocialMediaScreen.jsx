@@ -13,7 +13,8 @@ import {
   Sparkles,
   ExternalLink,
   Layers,
-  Image as ImageIcon
+  Image as ImageIcon,
+  RefreshCw
 } from 'lucide-react';
 import { StatCard } from '../../../shared/components/StatCard/StatCard';
 import { Badge } from '../../../shared/components/Badge/Badge';
@@ -44,8 +45,10 @@ export const AdminSocialMediaScreen = () => {
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'active' | 'expired'
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Preview & Delete Confirmation Modals
+  // Preview, Renew & Delete Confirmation Modals
   const [previewBanner, setPreviewBanner] = useState(null);
+  const [bannerToRenew, setBannerToRenew] = useState(null);
+  const [isRenewing, setIsRenewing] = useState(false);
   const [bannerToDelete, setBannerToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -156,6 +159,29 @@ export const AdminSocialMediaScreen = () => {
       showToast(msg, 'danger');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Handle Campaign Renewal
+  const handleRenewConfirm = async () => {
+    if (!bannerToRenew || isRenewing) return;
+
+    try {
+      setIsRenewing(true);
+      const response = await apiClient.post(`/admin/social-media/banners/${bannerToRenew.id}/renew`);
+      const message =
+        response.message ||
+        response.data?.message ||
+        `Campaign "${bannerToRenew.title}" renewed for another 7 days!`;
+      showToast(message, 'success');
+
+      setBannerToRenew(null);
+      await fetchBanners();
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to renew campaign';
+      showToast(msg, 'danger');
+    } finally {
+      setIsRenewing(false);
     }
   };
 
@@ -413,7 +439,13 @@ export const AdminSocialMediaScreen = () => {
                 {/* Card Footer */}
                 <div className="admin-sm-card-footer">
                   <span className="admin-sm-card-date">
-                    {banner.createdAt
+                    {banner.lastRenewedAt
+                      ? `Renewed ${new Date(banner.lastRenewedAt).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric'
+                        })}`
+                      : banner.createdAt
                       ? `Added ${new Date(banner.createdAt).toLocaleDateString('en-US', {
                           month: 'short',
                           day: 'numeric',
@@ -423,6 +455,18 @@ export const AdminSocialMediaScreen = () => {
                   </span>
 
                   <div className="admin-sm-card-actions">
+                    {isExpired && (
+                      <button
+                        type="button"
+                        className="btn-card-action renew"
+                        onClick={() => setBannerToRenew(banner)}
+                        title="Renew Campaign for 7 Days"
+                        aria-label="Renew Campaign"
+                      >
+                        <RefreshCw size={14} />
+                        <span>Renew</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-card-action"
@@ -500,6 +544,15 @@ export const AdminSocialMediaScreen = () => {
                     year: 'numeric'
                   })}
                 </span>
+                {previewBanner.lastRenewedAt && (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted, #94A3B8)' }}>
+                    (Renewed {previewBanner.renewalCount || 1}x • Last: {new Date(previewBanner.lastRenewedAt).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric'
+                    })})
+                  </span>
+                )}
               </div>
 
               <a
@@ -536,7 +589,63 @@ export const AdminSocialMediaScreen = () => {
         </Modal>
       )}
 
-      {/* 7. Confirm Delete Modal */}
+      {/* 7. Confirm Renew Campaign Modal */}
+      {bannerToRenew && (
+        <Modal
+          isOpen={Boolean(bannerToRenew)}
+          onClose={() => !isRenewing && setBannerToRenew(null)}
+          title="Renew Campaign"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '50%',
+                  background: 'var(--brand-primary-soft, #FFF3E8)',
+                  color: 'var(--brand-primary, #FF6B00)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <RefreshCw size={20} />
+              </div>
+              <div>
+                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--text-primary, #101828)' }}>
+                  Are you sure you want to renew this campaign for another 7 days?
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  Campaign <strong>"{bannerToRenew.title}"</strong> will reuse its existing banner creative and gym assignments, reset its start date to today, and remain Active for the next 7 days.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+              <Button
+                variant="secondary"
+                disabled={isRenewing}
+                onClick={() => setBannerToRenew(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={isRenewing}
+                onClick={handleRenewConfirm}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <RefreshCw size={15} />
+                <span>{isRenewing ? 'Renewing...' : 'Renew Campaign'}</span>
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* 8. Confirm Delete Modal */}
       {bannerToDelete && (
         <Modal
           isOpen={Boolean(bannerToDelete)}
@@ -561,7 +670,7 @@ export const AdminSocialMediaScreen = () => {
                 <AlertCircle size={22} />
               </div>
               <div>
-                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--navy-primary, #101828)' }}>
+                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--text-primary, #101828)' }}>
                   Are you sure you want to delete "{bannerToDelete.title}"?
                 </h4>
                 <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>

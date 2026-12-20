@@ -54,3 +54,20 @@
   color: var(--text-secondary);
   font-size: 0.95rem;
 }
+
+@media (max-width: 480px) {
+  .auth-layout-container {
+    padding: 68px 14px 24px;
+    align-items: flex-start;
+  }
+
+  .auth-theme-toggle-wrapper {
+    top: 14px;
+    right: 14px;
+  }
+
+  .auth-card {
+    padding: 28px 20px;
+    border-radius: 16px;
+  }
+}

@@ -359,7 +359,7 @@ export const RenewPlanModal = ({
             {errors.plan && <span className="form-error-text">{errors.plan}</span>}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="renew-pay-date">Payment Date</label>
               <input
@@ -418,7 +418,7 @@ export const RenewPlanModal = ({
             <span>Billing & Payment</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12, marginBottom: 14 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="renew-total">
                 Total Fee (₹) <span className="label-required">*</span>

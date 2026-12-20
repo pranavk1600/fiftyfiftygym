@@ -82,7 +82,7 @@ export const BannerPreviewModal = ({
         {/* Description */}
         {banner.description && (
           <div>
-            <h5 style={{ margin: '0 0 6px', fontSize: '0.85rem', fontWeight: 700, color: 'var(--navy-primary, #101828)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <h5 style={{ margin: '0 0 6px', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary, #101828)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Campaign Overview
             </h5>
             <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary, #64748B)', lineHeight: 1.55 }}>

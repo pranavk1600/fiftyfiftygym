@@ -19,9 +19,9 @@
 }
 
 .owner-sm-header-left h1 {
-  font-size: 1.85rem;
+  font-size: clamp(1.35rem, 3.2vw, 1.85rem);
   font-weight: 800;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   margin: 0 0 6px;
   letter-spacing: -0.025em;
   display: flex;
@@ -73,7 +73,7 @@
   margin: 0 0 3px;
   font-size: 0.975rem;
   font-weight: 700;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
 }
 
 .owner-sm-notice-text p {
@@ -100,10 +100,11 @@
 .owner-sm-tabs {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background: var(--bg-surface-elevated, #F1F5F9);
   padding: 4px;
   border-radius: 8px;
+  flex-wrap: wrap;
 }
 
 .owner-sm-tab-btn {
@@ -129,7 +130,7 @@
 
 .owner-sm-search-box {
   position: relative;
-  min-width: 260px;
+  min-width: min(100%, 220px);
   flex: 1;
   max-width: 380px;
 }
@@ -163,7 +164,7 @@
 /* Grid Layout */
 .owner-sm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 22px;
 }
 
@@ -282,7 +283,7 @@
 .owner-sm-card-title {
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   margin: 0 0 6px;
   line-height: 1.35;
 }
@@ -408,7 +409,7 @@
 .owner-sm-empty h3 {
   font-size: 1.2rem;
   font-weight: 700;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   margin: 0 0 6px;
 }
 

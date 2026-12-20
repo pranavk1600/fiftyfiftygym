@@ -19,9 +19,9 @@
 }
 
 .admin-sm-header-left h1 {
-  font-size: 1.75rem;
+  font-size: clamp(1.35rem, 3.2vw, 1.75rem);
   font-weight: 800;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   margin: 0 0 6px;
   letter-spacing: -0.02em;
   display: flex;
@@ -90,7 +90,7 @@
 
 .admin-sm-search-box {
   position: relative;
-  min-width: 280px;
+  min-width: min(100%, 220px);
   flex: 1;
   max-width: 400px;
 }
@@ -124,7 +124,7 @@
 /* Banners Grid */
 .admin-sm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
   gap: 22px;
 }
 
@@ -233,7 +233,7 @@
 .admin-sm-card-title {
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   margin: 0 0 6px;
   line-height: 1.35;
 }
@@ -344,6 +344,22 @@
   color: var(--color-danger, #DC2626);
 }
 
+.btn-card-action.renew {
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand-primary, #FF6B00);
+  background: var(--brand-primary-soft, #FFF3E8);
+  border: 1px solid var(--brand-primary-soft-border, rgba(255, 107, 0, 0.25));
+}
+
+.btn-card-action.renew:hover {
+  background: var(--brand-primary, #FF6B00);
+  color: #FFFFFF;
+  border-color: var(--brand-primary, #FF6B00);
+}
+
 /* Empty State */
 .admin-sm-empty {
   text-align: center;
@@ -400,7 +416,7 @@
 .upload-form-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -451,6 +467,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -460,14 +477,14 @@
   gap: 8px;
   font-size: 0.825rem;
   font-weight: 700;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   cursor: pointer;
   user-select: none;
 }
 
 .gym-search-mini {
   position: relative;
-  flex: 1;
+  flex: 1 1 150px;
   max-width: 240px;
 }
 
@@ -477,7 +494,8 @@
   font-size: 0.8rem;
   border-radius: 6px;
   border: 1px solid var(--border-subtle, #E2E8F0);
-  background: #FFFFFF;
+  background: var(--bg-input, #FFFFFF);
+  color: var(--text-primary, #101828);
 }
 
 .gym-search-mini .search-icon {
@@ -566,7 +584,7 @@
 /* Duration Selector Row */
 .duration-selector-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
   gap: 8px;
 }
 
@@ -623,7 +641,7 @@
 .banner-dropzone h4 {
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--navy-primary, #101828);
+  color: var(--text-primary, #101828);
   margin: 0 0 4px;
 }
 

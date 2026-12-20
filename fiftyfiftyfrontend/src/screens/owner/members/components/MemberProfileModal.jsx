@@ -228,7 +228,7 @@ export const MemberProfileModal = ({
                 <span>Latest Membership & Validity</span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.9fr', gap: 12, marginBottom: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12, marginBottom: 12 }}>
                 <div className="profile-stat-box">
                   <span className="profile-stat-label">Membership Type</span>
                   <span className="profile-stat-value" style={{ color: 'var(--brand-primary)' }}>
@@ -244,7 +244,7 @@ export const MemberProfileModal = ({
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 12 }}>
                 <div className="profile-stat-box">
                   <span className="profile-stat-label">Payment Date</span>
                   <span className="profile-stat-value">{formatExcelDate(member.paymentDate)}</span>
@@ -273,7 +273,7 @@ export const MemberProfileModal = ({
                 <span>Latest Billing & Payment Status</span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
                 <div className="profile-stat-box">
                   <span className="profile-stat-label">Total Fee</span>
                   <span className="profile-stat-value">{formatCurrency(total)}</span>
@@ -339,7 +339,7 @@ export const MemberProfileModal = ({
                 <span>Contact Information</span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 14 }}>
                 <div className="profile-stat-box">
                   <span className="profile-stat-label">Contact Phone</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
@@ -365,7 +365,7 @@ export const MemberProfileModal = ({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {/* History Summary Strip */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 10 }}>
               <div className="profile-stat-box">
                 <span className="profile-stat-label">Member Since</span>
                 <span className="profile-stat-value" style={{ fontSize: '0.9rem' }}>

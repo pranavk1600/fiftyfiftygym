@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { UserPlus, ChevronLeft, ChevronRight, Upload, Trash2, RefreshCw, Search, X, MessageCircle } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { UserPlus, ChevronLeft, ChevronRight, Upload, Trash2, RefreshCw, Search, X, MessageCircle, Eye, Receipt, Edit2, Send } from 'lucide-react';
 import { Button } from '../../../shared/components/Button/Button';
+import { Badge } from '../../../shared/components/Badge/Badge';
 import { Table } from '../../../shared/components/Table/Table';
 import { ImportMembersModal } from './ImportMembersModal';
 import { useToast } from '../../../context/ToastContext';
@@ -8,7 +10,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
 import { openWhatsAppReminder, detectReminderContext } from '../../../shared/utils/whatsappReminder';
 
-import { formatExcelDate } from '../../../shared/utils/formatters';
+import { formatExcelDate, formatCurrency } from '../../../shared/utils/formatters';
 
 // Modular Subcomponents & Columns
 import { getMemberColumns } from './components/memberTableColumns';
@@ -26,9 +28,13 @@ import './styles/memberManagement.css';
 export const MemberManagementScreen = () => {
   const { showToast } = useToast();
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const gymName = user?.gymName || user?.gym?.name || 'FiftyFifty Gym';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 25;
 
   const [members, setMembers] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -147,6 +153,17 @@ export const MemberManagementScreen = () => {
     fetchMembers();
     fetchPlans();
   }, []);
+
+  // Support deep-link shortcuts from Dashboard Quick Actions (Add Member / Import CSV)
+  useEffect(() => {
+    if (location.state?.openImport) {
+      setIsImportModalOpen(true);
+      navigate(location.pathname, { replace: true, state: {} });
+    } else if (location.state?.openAdd) {
+      setIsAddModalOpen(true);
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, navigate]);
 
   // Handle Add Member & Open WhatsApp Web
   const handleAddMember = async (formData) => {
@@ -639,30 +656,47 @@ export const MemberManagementScreen = () => {
     setIsWhatsAppModalOpen(true);
   };
 
+  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / PAGE_SIZE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const paginatedMembers = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredMembers.slice(start, start + PAGE_SIZE);
+  }, [filteredMembers, currentPage]);
+
   const isAllSelected = useMemo(() => {
-    if (filteredMembers.length === 0) return false;
-    return filteredMembers.every((m) => selectedMemberIds.has(m.id));
-  }, [filteredMembers, selectedMemberIds]);
+    if (paginatedMembers.length === 0) return false;
+    return paginatedMembers.every((m) => selectedMemberIds.has(m.id));
+  }, [paginatedMembers, selectedMemberIds]);
 
   const isIndeterminate = useMemo(() => {
-    if (filteredMembers.length === 0) return false;
-    const selectedCount = filteredMembers.filter((m) => selectedMemberIds.has(m.id)).length;
-    return selectedCount > 0 && selectedCount < filteredMembers.length;
-  }, [filteredMembers, selectedMemberIds]);
+    if (paginatedMembers.length === 0) return false;
+    const selectedCount = paginatedMembers.filter((m) => selectedMemberIds.has(m.id)).length;
+    return selectedCount > 0 && selectedCount < paginatedMembers.length;
+  }, [paginatedMembers, selectedMemberIds]);
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
-      // Deselect visible filtered members
+      // Deselect visible page members
       setSelectedMemberIds((prev) => {
         const next = new Set(prev);
-        filteredMembers.forEach((m) => next.delete(m.id));
+        paginatedMembers.forEach((m) => next.delete(m.id));
         return next;
       });
     } else {
-      // Select visible filtered members
+      // Select visible page members
       setSelectedMemberIds((prev) => {
         const next = new Set(prev);
-        filteredMembers.forEach((m) => next.add(m.id));
+        paginatedMembers.forEach((m) => next.add(m.id));
         return next;
       });
     }
@@ -734,7 +768,7 @@ export const MemberManagementScreen = () => {
       isAllSelected,
       isIndeterminate
     });
-  }, [resendingId, selectedMemberIds, isAllSelected, isIndeterminate, filteredMembers]);
+  }, [resendingId, selectedMemberIds, isAllSelected, isIndeterminate, paginatedMembers]);
 
   return (
     <div className="member-management-wrapper">
@@ -798,7 +832,7 @@ export const MemberManagementScreen = () => {
           flexWrap: 'wrap'
         }}
       >
-        <div style={{ flex: '1 1 320px', maxWidth: '520px', position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0, maxWidth: '520px', width: '100%', position: 'relative', display: 'flex', alignItems: 'center' }}>
           <Search size={18} color="var(--text-muted)" style={{ position: 'absolute', left: 14, pointerEvents: 'none' }} />
           <input
             type="text"
@@ -917,16 +951,16 @@ export const MemberManagementScreen = () => {
           flexWrap: 'wrap',
           gap: 12
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.9rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.9rem', flexWrap: 'wrap' }}>
             <span style={{ fontWeight: 700, color: 'var(--color-danger, #EF4444)' }}>
               {selectedMemberIds.size} member{selectedMemberIds.size > 1 ? 's' : ''} selected
             </span>
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-              (from {filteredMembers.length} visible in current view)
+              (Page {currentPage} shows {paginatedMembers.length} of {filteredMembers.length} filtered)
             </span>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -975,11 +1009,11 @@ export const MemberManagementScreen = () => {
         </div>
       )}
 
-      {/* Main Members Table (Excel Layout with Horizontal Scroll) */}
-      <div className="member-table-container">
+      {/* Main Members Table (Desktop/Tablet) */}
+      <div className="member-table-container members-desktop-only-table">
         <Table
           columns={columns}
-          data={filteredMembers}
+          data={paginatedMembers}
           emptyMessage={
             isLoading
               ? 'Loading members...'
@@ -990,25 +1024,196 @@ export const MemberManagementScreen = () => {
         />
       </div>
 
+      {/* Mobile-First Member Cards View (<= 768px) */}
+      <div className="member-mobile-list">
+        {paginatedMembers.length > 0 && (
+          <div className="member-mobile-select-bar">
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={isAllSelected}
+                onChange={handleToggleSelectAll}
+                style={{ width: 16, height: 16, accentColor: 'var(--brand-primary, #FF6B00)' }}
+              />
+              <span>Select All on Page ({paginatedMembers.length})</span>
+            </label>
+          </div>
+        )}
+
+        {isLoading ? (
+          <div className="member-mobile-empty">Loading members...</div>
+        ) : paginatedMembers.length === 0 ? (
+          <div className="member-mobile-empty">
+            {members.length === 0
+              ? "No members registered yet. Tap 'Add New Member' to register your first member."
+              : 'No members found matching your search.'}
+          </div>
+        ) : (
+          paginatedMembers.map((m) => {
+            const isChecked = selectedMemberIds.has(m.id);
+            const bal = parseFloat(m.balanceAmount || 0);
+            const total = parseFloat(m.totalAmount || 0);
+            const paid = parseFloat(m.paidAmount || 0);
+
+            return (
+              <div key={m.id} className={`member-mobile-card ${isChecked ? 'selected' : ''}`}>
+                <div className="member-mobile-card-top">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => handleToggleSelectRow(m.id)}
+                      aria-label={`Select ${m.name}`}
+                      style={{ width: 17, height: 17, accentColor: 'var(--brand-primary, #FF6B00)', flexShrink: 0 }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMember(m)}
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.98rem',
+                          color: 'var(--text-primary)',
+                          textAlign: 'left',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: '100%'
+                        }}
+                      >
+                        {m.name}
+                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                        <span className="badge-excel-id">#{m.customMemberId || m.id}</span>
+                        {m.receiptNumber && (
+                          <button
+                            type="button"
+                            className="receipt-no-link"
+                            onClick={() => handleOpenReceiptModal(m, m.receiptNumber)}
+                            style={{ fontSize: '0.75rem', padding: '2px 7px' }}
+                          >
+                            Rc #{m.receiptNumber}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge status={m.status || 'active'} />
+                </div>
+
+                <div className="member-mobile-meta-grid">
+                  <div>
+                    <span className="mm-label">Plan & Duration</span>
+                    <div className="mm-val" style={{ color: 'var(--brand-primary)' }}>
+                      {m.plan || m.membershipType || 'Standard'} ({m.durationMonths || 1}m)
+                    </div>
+                  </div>
+                  <div>
+                    <span className="mm-label">Phone</span>
+                    <div className="mm-val">{m.phone || '—'}</div>
+                  </div>
+                  <div>
+                    <span className="mm-label">Start Date</span>
+                    <div className="mm-val">{formatExcelDate(m.joinDate) || '—'}</div>
+                  </div>
+                  <div>
+                    <span className="mm-label">End Date</span>
+                    <div className="mm-val">{formatExcelDate(m.expiryDate) || '—'}</div>
+                  </div>
+                </div>
+
+                <div className="member-mobile-amounts">
+                  <span>Total: <strong>{formatCurrency(total)}</strong></span>
+                  <span>Paid: <strong style={{ color: 'var(--color-success)' }}>{formatCurrency(paid)}</strong></span>
+                  <span className={bal > 0 ? 'badge-balance-due' : 'badge-balance-cleared'} style={{ padding: '2px 8px', fontSize: '0.75rem', margin: 0 }}>
+                    Bal: {formatCurrency(bal)}
+                  </span>
+                </div>
+
+                <div className="member-mobile-actions">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedMember(m)}>
+                    <Eye size={13} /> Profile
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleOpenReceiptModal(m)}>
+                    <Receipt size={13} /> Receipt
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleSendWhatsAppSingle(m)}
+                    style={{ color: '#15803D', borderColor: 'rgba(22, 163, 74, 0.35)' }}
+                  >
+                    <MessageCircle size={13} /> WhatsApp
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => { setMemberToRenew(m); setIsRenewModalOpen(true); }}
+                    style={{ color: 'var(--brand-primary)', borderColor: 'rgba(255, 107, 0, 0.35)' }}
+                  >
+                    <RefreshCw size={13} /> Renew
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={resendingId === m.id}
+                    onClick={() => handleResendInvitation(m)}
+                  >
+                    <Send size={13} /> Invite
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => { setMemberToEdit(m); setIsEditModalOpen(true); }}
+                  >
+                    <Edit2 size={13} /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleRequestDeleteMember(m)}
+                    style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger-border)' }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
       {/* Pagination Controls */}
       <div
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
           paddingTop: 8,
           fontSize: '0.875rem',
           color: 'var(--text-secondary)'
         }}
       >
         <span>
-          Showing {filteredMembers.length} of {members.length} registered members
+          Showing {paginatedMembers.length} of {filteredMembers.length} {filteredMembers.length !== members.length ? `filtered (${members.length} total)` : 'registered'} members • Page {currentPage} of {totalPages}
         </span>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="btn btn-secondary btn-sm" disabled>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={currentPage <= 1}
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+          >
             <ChevronLeft size={16} /> Previous
           </button>
-          <button type="button" className="btn btn-secondary btn-sm" disabled>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={currentPage >= totalPages}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+          >
             Next <ChevronRight size={16} />
           </button>
         </div>
