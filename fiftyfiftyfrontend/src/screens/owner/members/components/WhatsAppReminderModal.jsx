@@ -4,9 +4,9 @@ import { Modal } from '../../../../shared/components/Modal/Modal';
 import { Button } from '../../../../shared/components/Button/Button';
 import {
   buildWhatsAppReminderMessage,
-  buildWhatsAppWebUrl,
   detectReminderContext,
-  normalizeWhatsAppPhone
+  normalizeWhatsAppPhone,
+  openWhatsAppChat
 } from '../../../../shared/utils/whatsappReminder';
 
 export const WhatsAppReminderModal = ({
@@ -35,9 +35,8 @@ export const WhatsAppReminderModal = ({
 
   const handleOpenChat = (member) => {
     const msg = customMessages[member.id] ?? buildWhatsAppReminderMessage(member, gymName);
-    const url = buildWhatsAppWebUrl(member.phone, msg);
-    if (!url) return;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const result = openWhatsAppChat(member.phone, msg);
+    if (!result.ok) return;
     setOpenedIds((prev) => {
       const next = new Set(prev);
       next.add(member.id);

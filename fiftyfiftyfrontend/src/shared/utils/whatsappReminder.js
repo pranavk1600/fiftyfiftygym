@@ -1,4 +1,4 @@
-import { formatCurrency, formatExcelDate } from './formatters';
+import { formatCurrency, formatExcelDate } from './formatters.js';
 
 /**
  * Normalizes a phone number for WhatsApp Web (defaults 10-digit numbers to India +91).
@@ -194,23 +194,81 @@ export const buildWhatsAppReminderMessage = (member, gymName = 'FiftyFifty Gym',
 };
 
 /**
- * Builds the WhatsApp Web URL for a phone number and message text.
+/**
+ * Detects whether the current browser is running on a mobile or tablet device
+ * (including iPadOS Safari reporting a Macintosh user agent with touch points).
  */
-export const buildWhatsAppWebUrl = (phone, message) => {
-  const cleanPhone = normalizeWhatsAppPhone(phone);
-  if (!cleanPhone) return null;
-  return `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message || '')}`;
+export const isMobileDevice = () => {
+  if (typeof navigator === 'undefined') return false;
+  if (navigator.userAgentData?.mobile === true) return true;
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+    return true;
+  }
+  return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
 };
 
 /**
- * Opens WhatsApp Web in a new tab with the pre-filled reminder message.
+ * Validates that a constructed WhatsApp launch URL uses a sanctioned HTTPS host.
+ */
+const isTrustedWhatsAppUrl = (url) =>
+  typeof url === 'string' &&
+  (url.startsWith('https://wa.me/') || url.startsWith('https://web.whatsapp.com/send?'));
+
+/**
+ * Builds a device-appropriate WhatsApp URL:
+ * - Mobile/tablet: universal deep link (`https://wa.me/<phone>?text=...`) that hands off directly to the native WhatsApp app.
+ * - Desktop: direct WhatsApp Web compose link (`https://web.whatsapp.com/send?phone=<phone>&text=...`).
+ */
+export const buildWhatsAppUrl = (phone, message, forceMobile = isMobileDevice()) => {
+  const cleanPhone = normalizeWhatsAppPhone(phone);
+  if (!cleanPhone) return null;
+  const encodedText = encodeURIComponent(message || '');
+  if (forceMobile) {
+    return `https://wa.me/${cleanPhone}?text=${encodedText}`;
+  }
+  return `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedText}`;
+};
+
+/**
+ * Backward-compatible alias for building a WhatsApp launch URL.
+ */
+export const buildWhatsAppWebUrl = (phone, message, forceMobile = isMobileDevice()) =>
+  buildWhatsAppUrl(phone, message, forceMobile);
+
+/**
+ * Opens a WhatsApp conversation safely across desktop and mobile browsers:
+ * - Desktop: opens WhatsApp Web in a new tab with `noopener,noreferrer`.
+ * - Mobile: uses top-level navigation (`window.location.assign`) so the OS intercepts the universal link
+ *   without triggering async popup blockers or stranding blank tabs.
+ */
+export const openWhatsAppChat = (phone, message, forceMobile = isMobileDevice()) => {
+  const url = buildWhatsAppUrl(phone, message, forceMobile);
+  if (!url || !isTrustedWhatsAppUrl(url)) {
+    return { ok: false, error: 'Valid 10-digit phone number is required to send a WhatsApp message.' };
+  }
+
+  if (typeof window !== 'undefined') {
+    if (forceMobile) {
+      window.location.assign(url);
+    } else {
+      const opened = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!opened && window.location?.assign) {
+        // Fallback if desktop popup blocker prevented opening a new tab
+        window.location.assign(url);
+      }
+    }
+  }
+
+  return { ok: true, url };
+};
+
+/**
+ * Opens WhatsApp with the pre-filled reminder message for a member.
  */
 export const openWhatsAppReminder = (member, gymName = 'FiftyFifty Gym', overrideType = null) => {
   const message = buildWhatsAppReminderMessage(member, gymName, overrideType);
-  const url = buildWhatsAppWebUrl(member?.phone, message);
-  if (!url) {
-    return { ok: false, error: 'Valid 10-digit phone number is required to send a WhatsApp message.' };
-  }
-  window.open(url, '_blank', 'noopener,noreferrer');
-  return { ok: true, url, message };
+  const result = openWhatsAppChat(member?.phone, message);
+  if (!result.ok) return result;
+  return { ...result, message };
 };

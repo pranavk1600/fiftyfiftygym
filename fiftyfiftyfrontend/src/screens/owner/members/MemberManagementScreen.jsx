@@ -8,7 +8,7 @@ import { ImportMembersModal } from './ImportMembersModal';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
-import { openWhatsAppReminder, detectReminderContext } from '../../../shared/utils/whatsappReminder';
+import { openWhatsAppChat, openWhatsAppReminder, detectReminderContext } from '../../../shared/utils/whatsappReminder';
 
 import { formatExcelDate, formatCurrency } from '../../../shared/utils/formatters';
 
@@ -178,12 +178,9 @@ export const MemberManagementScreen = () => {
       const emailNote = emailSent ? ` and invitation email sent to ${created.email}` : '';
       showToast(`Member ${created.name || formData.name} registered${emailNote}! Opening WhatsApp chat...`, 'success');
 
-      // WhatsApp Web Chat Integration: open chat with pre-filled message
+      // WhatsApp Chat Integration: open native app on mobile or WhatsApp Web on desktop
       const memberPhone = created.phone || formData.phone;
       if (memberPhone) {
-        const digits = String(memberPhone).replace(/\D/g, '');
-        const cleanPhone = digits.length === 10 ? `91${digits}` : digits;
-
         const gymName = created.gymName || 'FiftyFifty Gym';
         const memberName = created.name || formData.name;
         const idNo = created.id || created.customMemberId || formData.customMemberId || created.receiptNumber || formData.receiptNumber;
@@ -246,9 +243,7 @@ export const MemberManagementScreen = () => {
           `Thank you for choosing *${gymName}*! Stay fit and healthy! 💪🔥`
         );
 
-        const waText = encodeURIComponent(msgLines.join('\n'));
-        const whatsappUrl = `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${waText}`;
-        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+        openWhatsAppChat(memberPhone, msgLines.join('\n'));
       }
     } catch (err) {
       const errData = err.response?.data;
@@ -305,8 +300,6 @@ export const MemberManagementScreen = () => {
       showToast(`Plan renewed for ${renewed.name}${emailNote}!`, 'success');
 
       if (openWhatsApp && renewed.phone) {
-        const digits = String(renewed.phone).replace(/\D/g, '');
-        const cleanPhone = digits.length === 10 ? `91${digits}` : digits;
         const gymName = renewed.gymName || 'FiftyFifty Gym';
         const idNo = renewed.customMemberId || renewed.id;
         const receiptNo = renewed.receiptNumber || renewed.receipt?.receiptNumber || idNo;
@@ -341,8 +334,7 @@ export const MemberManagementScreen = () => {
         }
         msgLines.push(``, `Thank you for staying with *${gymName}*! 💪🔥`);
 
-        const waText = encodeURIComponent(msgLines.join('\n'));
-        window.open(`https://web.whatsapp.com/send?phone=${cleanPhone}&text=${waText}`, '_blank', 'noopener,noreferrer');
+        openWhatsAppChat(renewed.phone, msgLines.join('\n'));
       }
     } catch (err) {
       showAlert({

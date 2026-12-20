@@ -1,5 +1,5 @@
-import { formatCurrency, formatExcelDate } from './formatters';
-import { buildWhatsAppWebUrl, normalizeWhatsAppPhone } from './whatsappReminder';
+import { formatCurrency, formatExcelDate } from './formatters.js';
+import { openWhatsAppChat } from './whatsappReminder.js';
 
 export const INQUIRY_STATUS_META = {
   NEW: { label: 'New', color: '#2563EB', bg: 'rgba(37, 99, 235, 0.12)', border: 'rgba(37, 99, 235, 0.25)' },
@@ -98,11 +98,5 @@ export const renderInquiryWhatsAppMessage = ({
     .replace(/\{\{plansList\}\}/g, plansList);
 };
 
-export const openInquiryWhatsAppChat = (phone, message) => {
-  if (!normalizeWhatsAppPhone(phone)) {
-    return { ok: false, error: 'Valid 10-digit phone number is required to send WhatsApp message.' };
-  }
-  const url = buildWhatsAppWebUrl(phone, message);
-  window.open(url, '_blank', 'noopener,noreferrer');
-  return { ok: true, url };
-};
+export const openInquiryWhatsAppChat = (phone, message) =>
+  openWhatsAppChat(phone, message);
