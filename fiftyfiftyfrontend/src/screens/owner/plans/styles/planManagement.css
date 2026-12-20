@@ -227,7 +227,7 @@
   font-weight: 600;
   border-radius: 6px;
   border: 1px solid var(--border-subtle, #E2E8F0);
-  background: #FFFFFF;
+  background: var(--bg-surface, #FFFFFF);
   color: var(--text-secondary, #475569);
   cursor: pointer;
   transition: all 0.15s ease;

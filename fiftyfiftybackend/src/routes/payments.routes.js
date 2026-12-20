@@ -2,7 +2,8 @@ import { Router } from 'express';
 import db from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { optionalAuthenticate } from '../middlewares/auth.middleware.js';
-import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { authorize, enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { ROLES } from '../constants/roles.constant.js';
 import { generateMembershipReceiptPdf } from '../services/pdf.service.js';
 import { uploadReceiptPdf } from '../services/storage.service.js';
 import { sendMemberReceiptEmail } from '../services/email.service.js';
@@ -10,6 +11,7 @@ import { sendMemberReceiptEmail } from '../services/email.service.js';
 const router = Router();
 
 router.use(optionalAuthenticate, enforceGymIsolation);
+router.use(authorize(ROLES.SUPER_ADMIN, ROLES.PLATFORM_ADMIN, ROLES.GYM_OWNER));
 
 const resolveGymId = async (req) => {
   let gymId = req.gymId || req.user?.gymId || req.headers['x-gym-id'];

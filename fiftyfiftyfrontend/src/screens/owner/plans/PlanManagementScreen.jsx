@@ -19,6 +19,8 @@ export const PlanManagementScreen = () => {
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState(null);
+  const [planToDelete, setPlanToDelete] = useState(null);
+  const [isDeletingPlan, setIsDeletingPlan] = useState(false);
 
   // New plan form state
   const [newPlanForm, setNewPlanForm] = useState({
@@ -89,23 +91,28 @@ export const PlanManagementScreen = () => {
     e.preventDefault();
     if (!editingPlan) return;
     try {
-      await apiClient.put(`/plans/${editingPlan.id}`, editingPlan);
-      setPlans(plans.map((p) => (p.id === editingPlan.id ? editingPlan : p)));
+      const res = await apiClient.put(`/plans/${editingPlan.id}`, editingPlan);
+      const updated = res.data?.data || res.data || editingPlan;
+      setPlans(plans.map((p) => (p.id === editingPlan.id ? { ...p, ...updated } : p)));
       setEditingPlan(null);
-      showToast(`Plan "${editingPlan.name}" updated successfully!`, 'success');
+      showToast(`Plan "${updated.name || editingPlan.name}" updated successfully!`, 'success');
     } catch (err) {
       showToast(err.response?.data?.message || err.message || 'Failed to update plan', 'danger');
     }
   };
 
-  const handleDeletePlan = async (planId, planName) => {
-    if (!window.confirm(`Are you sure you want to delete "${planName}"?`)) return;
+  const handleConfirmDeletePlan = async () => {
+    if (!planToDelete || isDeletingPlan) return;
     try {
-      await apiClient.delete(`/plans/${planId}`);
-      setPlans(plans.filter((p) => p.id !== planId));
-      showToast(`Plan "${planName}" deleted`, 'info');
+      setIsDeletingPlan(true);
+      await apiClient.delete(`/plans/${planToDelete.id}`);
+      setPlans(plans.filter((p) => p.id !== planToDelete.id));
+      showToast(`Plan "${planToDelete.name}" deleted`, 'info');
+      setPlanToDelete(null);
     } catch (err) {
       showToast(err.response?.data?.message || err.message || 'Failed to delete plan', 'danger');
+    } finally {
+      setIsDeletingPlan(false);
     }
   };
 
@@ -127,8 +134,14 @@ export const PlanManagementScreen = () => {
         </Button>
       </div>
 
-      {/* Plan Cards Grid or Empty State */}
-      {plans.length === 0 ? (
+      {/* Plan Cards Grid, Loading, or Empty State */}
+      {isLoading ? (
+        <div className="plans-cards-grid">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="plan-card-premium" style={{ minHeight: 260, opacity: 0.6 }} />
+          ))}
+        </div>
+      ) : plans.length === 0 ? (
         <div className="plans-empty-state">
           <h3 style={{ fontSize: '1.25rem', marginBottom: 8, color: 'var(--text-primary)' }}>
             No Membership Plans Configured
@@ -224,7 +237,7 @@ export const PlanManagementScreen = () => {
                     <button
                       type="button"
                       className="plan-action-btn plan-action-btn-danger"
-                      onClick={() => handleDeletePlan(plan.id, plan.name)}
+                      onClick={() => setPlanToDelete(plan)}
                       title="Delete Plan"
                     >
                       <Trash2 size={13} />
@@ -262,7 +275,7 @@ export const PlanManagementScreen = () => {
             onChange={(e) => setNewPlanForm({ ...newPlanForm, name: e.target.value })}
             required
           />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 14 }}>
             <Input
               label="Duration (in Days) *"
               type="number"
@@ -332,7 +345,7 @@ export const PlanManagementScreen = () => {
               onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
               required
             />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 14 }}>
               <Input
                 label="Duration (in Days) *"
                 type="number"
@@ -367,6 +380,33 @@ export const PlanManagementScreen = () => {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Delete Plan Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(planToDelete)}
+        onClose={() => !isDeletingPlan && setPlanToDelete(null)}
+        title="Delete Membership Plan"
+        maxWidth={440}
+        footer={
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', width: '100%' }}>
+            <Button variant="secondary" disabled={isDeletingPlan} onClick={() => setPlanToDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={isDeletingPlan}
+              onClick={handleConfirmDeletePlan}
+              style={{ background: 'var(--color-danger, #DC2626)', color: '#fff', borderColor: 'var(--color-danger, #DC2626)' }}
+            >
+              {isDeletingPlan ? 'Deleting...' : 'Delete Plan'}
+            </Button>
+          </div>
+        }
+      >
+        <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          Are you sure you want to delete <strong style={{ color: 'var(--text-primary)' }}>"{planToDelete?.name}"</strong>? Existing members on this plan will keep their current subscription dates.
+        </p>
       </Modal>
     </div>
   );

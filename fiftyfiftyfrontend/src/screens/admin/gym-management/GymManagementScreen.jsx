@@ -829,7 +829,7 @@ export const GymManagementScreen = () => {
               boxShadow: 'var(--shadow-sm)'
             }}>
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <table style={{ width: '100%', minWidth: 820, borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{
                       background: 'var(--bg-surface-elevated)',
@@ -1237,7 +1237,7 @@ export const GymManagementScreen = () => {
 
               {/* Main Settings Form */}
               <form onSubmit={handleOpenConfirm}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))', gap: 24 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 24 }}>
                   {/* Section 1: General & Branding */}
                   <div style={{
                     background: 'var(--bg-surface)',
@@ -1383,7 +1383,7 @@ export const GymManagementScreen = () => {
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12 }}>
                         <div>
                           <Input
                             label="Contact Email *"
@@ -1439,7 +1439,7 @@ export const GymManagementScreen = () => {
                         />
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr', gap: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
                         <Input
                           label="City"
                           name="city"
@@ -1647,7 +1647,7 @@ export const GymManagementScreen = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12 }}>
                   <div>
                     <Input
                       label="Owner Full Name"
@@ -1702,7 +1702,7 @@ export const GymManagementScreen = () => {
 
             {/* Optional Location & Hours Group */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
                 <Input
                   label="Gym Street Address"
                   name="create_address"
@@ -1719,7 +1719,7 @@ export const GymManagementScreen = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: 12 }}>
                 <Input
                   label="City"
                   name="create_city"

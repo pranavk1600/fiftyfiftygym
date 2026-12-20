@@ -316,7 +316,7 @@ export const AddMemberModal = ({
             <span>Member Information</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 14 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="new-member-id">
                 ID
@@ -356,7 +356,7 @@ export const AddMemberModal = ({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginTop: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14, marginTop: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="new-member-phone">
                 Phone Number <span className="label-required">*</span>
@@ -409,7 +409,7 @@ export const AddMemberModal = ({
             <span>Membership & Validity</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="new-membership-type">
                 Membership Type <span className="label-required">*</span>
@@ -453,7 +453,7 @@ export const AddMemberModal = ({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginTop: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 12, marginTop: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="new-member-payment-date">
                 Payment Date
@@ -517,7 +517,7 @@ export const AddMemberModal = ({
             <span>Billing & Receipt Details</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="new-member-total">
                 Total Fee (₹) <span className="label-required">*</span>

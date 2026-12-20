@@ -2,11 +2,13 @@ import { Router } from 'express';
 import db from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { optionalAuthenticate } from '../middlewares/auth.middleware.js';
-import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { authorize, enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { ROLES } from '../constants/roles.constant.js';
 
 const router = Router();
 
 router.use(optionalAuthenticate, enforceGymIsolation);
+router.use(authorize(ROLES.SUPER_ADMIN, ROLES.PLATFORM_ADMIN, ROLES.GYM_OWNER));
 
 const resolveGymId = async (req) => {
   let gymId = req.gymId || req.user?.gymId || req.headers['x-gym-id'];
@@ -52,15 +54,15 @@ router.post('/', async (req, res, next) => {
     const gymId = await resolveGymId(req);
     const { name, durationDays, price, features, status, isPopular } = req.body || {};
 
-    if (!name || !name.trim() || !price) {
-      return ApiResponse.error(res, 'Plan name and price are required', 400);
+    if (!name || !name.trim() || price === undefined || price === null || price === '' || Number.isNaN(Number(price))) {
+      return ApiResponse.error(res, 'Plan name and valid price are required', 400);
     }
 
     if (!gymId) {
       return ApiResponse.error(res, 'No gym assigned to create plan', 400);
     }
 
-    const durationVal = parseInt(durationDays || '30', 10);
+    const durationVal = Math.max(1, parseInt(durationDays || '30', 10) || 30);
     const durationLabel = `${durationVal} Days`;
     const planFeatures = Array.isArray(features) ? features : (features ? [features] : []);
 
@@ -94,11 +96,17 @@ router.post('/', async (req, res, next) => {
 // PUT /api/plans/:id
 router.put('/:id', async (req, res, next) => {
   try {
+    const gymId = await resolveGymId(req);
+    if (!gymId) {
+      return ApiResponse.error(res, 'No gym context available to update plan', 403);
+    }
+
     const { id } = req.params;
     const { name, durationDays, price, features, status, isPopular } = req.body || {};
 
-    const durationVal = durationDays ? parseInt(durationDays, 10) : undefined;
+    const durationVal = durationDays ? Math.max(1, parseInt(durationDays, 10) || 30) : undefined;
     const durationLabel = durationVal ? `${durationVal} Days` : undefined;
+    const hasPrice = price !== undefined && price !== null && price !== '' && !Number.isNaN(Number(price));
 
     const updateSql = `
       UPDATE membership_plans
@@ -110,7 +118,7 @@ router.put('/:id', async (req, res, next) => {
           is_popular = COALESCE($6, is_popular),
           status = COALESCE($7, status),
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = $8
+      WHERE id = $8 AND gym_id = $9
       RETURNING id, name, duration_label AS duration, duration_days AS "durationDays", price, features, is_popular AS "isPopular", status;
     `;
 
@@ -118,15 +126,16 @@ router.put('/:id', async (req, res, next) => {
       name ? name.trim() : null,
       durationVal || null,
       durationLabel || null,
-      price ? parseFloat(price) : null,
+      hasPrice ? parseFloat(price) : null,
       features || null,
       isPopular !== undefined ? Boolean(isPopular) : null,
       status || null,
-      id
+      id,
+      gymId
     ]);
 
     if (result.rows.length === 0) {
-      return ApiResponse.error(res, 'Plan not found', 404);
+      return ApiResponse.error(res, 'Plan not found in your gym', 404);
     }
 
     return ApiResponse.success(res, result.rows[0], 'Plan updated successfully');
@@ -138,10 +147,15 @@ router.put('/:id', async (req, res, next) => {
 // DELETE /api/plans/:id
 router.delete('/:id', async (req, res, next) => {
   try {
+    const gymId = await resolveGymId(req);
+    if (!gymId) {
+      return ApiResponse.error(res, 'No gym context available to delete plan', 403);
+    }
+
     const { id } = req.params;
-    const result = await db.query('DELETE FROM membership_plans WHERE id = $1 RETURNING id', [id]);
+    const result = await db.query('DELETE FROM membership_plans WHERE id = $1 AND gym_id = $2 RETURNING id', [id, gymId]);
     if (result.rows.length === 0) {
-      return ApiResponse.error(res, 'Plan not found', 404);
+      return ApiResponse.error(res, 'Plan not found in your gym', 404);
     }
 
     return ApiResponse.success(res, { id }, 'Plan deleted successfully');

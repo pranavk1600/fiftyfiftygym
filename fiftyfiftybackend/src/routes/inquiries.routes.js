@@ -3,10 +3,12 @@ import crypto from 'crypto';
 import db, { getClient } from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { optionalAuthenticate } from '../middlewares/auth.middleware.js';
-import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { authorize, enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { ROLES } from '../constants/roles.constant.js';
 
 const router = Router();
 router.use(optionalAuthenticate, enforceGymIsolation);
+router.use(authorize(ROLES.SUPER_ADMIN, ROLES.PLATFORM_ADMIN, ROLES.GYM_OWNER));
 
 const ALLOWED_STATUSES = new Set(['NEW', 'FOLLOW_UP', 'TRIAL_BOOKED', 'INTERESTED', 'CONVERTED', 'LOST']);
 

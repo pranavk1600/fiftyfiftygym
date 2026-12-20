@@ -283,7 +283,7 @@ export const EditMemberModal = ({
             <span>Member Information</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 14 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="edit-member-id">
                 ID
@@ -322,7 +322,7 @@ export const EditMemberModal = ({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginTop: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14, marginTop: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="edit-member-phone">
                 Phone Number <span className="label-required">*</span>
@@ -375,7 +375,7 @@ export const EditMemberModal = ({
             <span>Membership & Validity</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="edit-membership-type">
                 Membership Type <span className="label-required">*</span>
@@ -419,7 +419,7 @@ export const EditMemberModal = ({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginTop: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 12, marginTop: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="edit-member-payment-date">
                 Payment Date
@@ -483,7 +483,7 @@ export const EditMemberModal = ({
             <span>Billing & Receipt Details</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
             <div className="input-group">
               <label className="input-label" htmlFor="edit-member-total">
                 Total Fee (₹) <span className="label-required">*</span>

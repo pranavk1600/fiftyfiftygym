@@ -153,7 +153,7 @@ export const PaymentManagementScreen = () => {
     return matchesSearch && matchesMode;
   });
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const currentMonthStr = todayStr.substring(0, 7);
 
   const todayCollections = payments
@@ -268,7 +268,13 @@ export const PaymentManagementScreen = () => {
       <Table
         columns={columns}
         data={filteredPayments}
-        emptyMessage="No payment records available. Click 'Record New Payment' to issue a receipt."
+        emptyMessage={
+          loading
+            ? 'Loading payment records...'
+            : payments.length === 0
+              ? "No payment records available. Click 'Record New Payment' to issue a receipt."
+              : 'No payment records match your search or mode filter.'
+        }
       />
 
       {/* Record Payment Modal */}

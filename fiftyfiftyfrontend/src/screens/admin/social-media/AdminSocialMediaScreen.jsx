@@ -614,7 +614,7 @@ export const AdminSocialMediaScreen = () => {
                 <RefreshCw size={20} />
               </div>
               <div>
-                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--navy-primary, #101828)' }}>
+                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--text-primary, #101828)' }}>
                   Are you sure you want to renew this campaign for another 7 days?
                 </h4>
                 <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -670,7 +670,7 @@ export const AdminSocialMediaScreen = () => {
                 <AlertCircle size={22} />
               </div>
               <div>
-                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--navy-primary, #101828)' }}>
+                <h4 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: 'var(--text-primary, #101828)' }}>
                   Are you sure you want to delete "{bannerToDelete.title}"?
                 </h4>
                 <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>

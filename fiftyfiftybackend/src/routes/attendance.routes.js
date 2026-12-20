@@ -1,12 +1,11 @@
 import { Router } from 'express';
 import db from '../config/db.js';
 import { ApiResponse } from '../utils/apiResponse.js';
-import { optionalAuthenticate } from '../middlewares/auth.middleware.js';
-import { enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { authenticate, optionalAuthenticate } from '../middlewares/auth.middleware.js';
+import { authorize, enforceGymIsolation } from '../middlewares/rbac.middleware.js';
+import { ROLES } from '../constants/roles.constant.js';
 
 const router = Router();
-
-router.use(optionalAuthenticate, enforceGymIsolation);
 
 const resolveGymId = async (req) => {
   let gymId = req.gymId || req.user?.gymId || req.headers['x-gym-id'];
@@ -21,24 +20,68 @@ const resolveGymId = async (req) => {
   return gymId;
 };
 
+// GET /api/attendance/me - Member personal attendance history
+router.get('/me', authenticate, async (req, res, next) => {
+  try {
+    const memberId = req.user?.memberId || req.user?.id;
+    const gymId = req.user?.gymId;
+    const memberName = req.user?.fullName || '';
+
+    if (!memberId) {
+      return ApiResponse.error(res, 'Member authentication required', 401);
+    }
+
+    const result = await db.query(`
+      SELECT
+        id,
+        TO_CHAR(date, 'YYYY-MM-DD') AS date,
+        TO_CHAR(check_in_time, 'HH12:MI AM') AS time,
+        TO_CHAR(check_out_time, 'HH12:MI AM') AS "checkOutTime",
+        COALESCE(session_focus, plan_name, 'Gym Workout') AS session,
+        status
+      FROM attendance
+      WHERE (gym_id = $1 OR $1 IS NULL)
+        AND (member_id = $2 OR ($3 <> '' AND LOWER(member_name) = LOWER($3)))
+      ORDER BY date DESC, check_in_time DESC
+      LIMIT 100
+    `, [gymId || null, memberId, memberName.trim()]);
+
+    return ApiResponse.success(res, result.rows, 'Member attendance history retrieved');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.use(optionalAuthenticate, enforceGymIsolation);
+router.use(authorize(ROLES.SUPER_ADMIN, ROLES.PLATFORM_ADMIN, ROLES.GYM_OWNER));
+
 // GET /api/attendance
 router.get('/', async (req, res, next) => {
   try {
     const gymId = await resolveGymId(req);
+    const filter = String(req.query?.dateFilter || 'TODAY').trim().toUpperCase();
 
     if (!gymId) {
       return ApiResponse.success(res, [], 'No attendance records found');
     }
 
+    let dateCondition = 'date = CURRENT_DATE';
+    if (filter === 'YESTERDAY') {
+      dateCondition = "date = (CURRENT_DATE - INTERVAL '1 day')::date";
+    } else if (filter === 'WEEK') {
+      dateCondition = "date >= (CURRENT_DATE - INTERVAL '6 days')::date";
+    }
+
     try {
       const result = await db.query(`
         SELECT id, member_name AS "memberName", phone, plan_name AS plan,
+               TO_CHAR(date, 'YYYY-MM-DD') AS date,
                TO_CHAR(check_in_time, 'HH12:MI AM') AS "checkInTime",
                TO_CHAR(check_out_time, 'HH12:MI AM') AS "checkOutTime",
                status
         FROM attendance
-        WHERE gym_id = $1 AND date = CURRENT_DATE
-        ORDER BY check_in_time DESC
+        WHERE gym_id = $1 AND ${dateCondition}
+        ORDER BY date DESC, check_in_time DESC
       `, [gymId]);
 
       return ApiResponse.success(res, result.rows, 'Attendance retrieved from database');
@@ -124,25 +167,31 @@ router.post('/check-in', async (req, res, next) => {
 // POST /api/attendance/check-out
 router.post('/check-out', async (req, res, next) => {
   try {
+    const gymId = await resolveGymId(req);
     const { id } = req.body || {};
 
     if (!id) {
       return ApiResponse.error(res, 'Attendance log ID is required', 400);
     }
 
+    if (!gymId) {
+      return ApiResponse.error(res, 'No gym context available to record check-out', 403);
+    }
+
     const updateSql = `
       UPDATE attendance
       SET check_out_time = CURRENT_TIMESTAMP,
           status = 'COMPLETED'
-      WHERE id = $1
+      WHERE id = $1 AND gym_id = $2
       RETURNING id, member_name AS "memberName", phone, plan_name AS plan,
+                TO_CHAR(date, 'YYYY-MM-DD') AS date,
                 TO_CHAR(check_in_time, 'HH12:MI AM') AS "checkInTime",
                 TO_CHAR(check_out_time, 'HH12:MI AM') AS "checkOutTime",
                 status;
     `;
-    const result = await db.query(updateSql, [id]);
+    const result = await db.query(updateSql, [id, gymId]);
     if (result.rows.length === 0) {
-      return ApiResponse.error(res, 'Attendance record not found', 404);
+      return ApiResponse.error(res, 'Attendance record not found in your gym', 404);
     }
 
     return ApiResponse.success(res, result.rows[0], 'Check-out recorded in database');

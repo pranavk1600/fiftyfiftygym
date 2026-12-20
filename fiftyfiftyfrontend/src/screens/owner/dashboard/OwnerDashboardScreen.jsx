@@ -95,7 +95,7 @@ export const OwnerDashboardScreen = () => {
         <div className="dashboard-header-actions">
           <button
             type="button"
-            onClick={() => navigate('/owner/members')}
+            onClick={() => navigate('/owner/members', { state: { openImport: true } })}
             className="btn btn-secondary btn-sm"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
           >
@@ -113,7 +113,7 @@ export const OwnerDashboardScreen = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/owner/members')}
+            onClick={() => navigate('/owner/members', { state: { openAdd: true } })}
             className="btn btn-primary btn-sm"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
           >
@@ -213,7 +213,7 @@ export const OwnerDashboardScreen = () => {
           </div>
 
           {/* Metrics Breakdown Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+          <div className="owner-metrics-breakdown-grid">
             <div style={{
               padding: '14px',
               background: 'var(--bg-surface-elevated)',

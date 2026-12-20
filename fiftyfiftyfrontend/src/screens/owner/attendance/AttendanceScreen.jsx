@@ -14,10 +14,10 @@ export const AttendanceScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const { showToast } = useToast();
 
-  const fetchAttendance = async () => {
+  const fetchAttendance = async (filter = dateFilter) => {
     setIsLoading(true);
     try {
-      const res = await apiClient.get('/attendance');
+      const res = await apiClient.get(`/attendance?dateFilter=${encodeURIComponent(filter)}`);
       const data = res.data?.data || res.data;
       if (Array.isArray(data)) {
         setAttendanceLogs(data);
@@ -30,8 +30,8 @@ export const AttendanceScreen = () => {
   };
 
   useEffect(() => {
-    fetchAttendance();
-  }, []);
+    fetchAttendance(dateFilter);
+  }, [dateFilter]);
 
   const handleQuickCheckIn = async (e) => {
     e.preventDefault();
@@ -88,7 +88,18 @@ export const AttendanceScreen = () => {
         </div>
       )
     },
-    { header: 'Current Plan', key: 'plan', render: (log) => log.plan || 'Active Member' },
+    {
+      header: 'Current Plan',
+      key: 'plan',
+      render: (log) => log.plan || 'Active Member'
+    },
+    ...(dateFilter === 'WEEK'
+      ? [{
+          header: 'Date',
+          key: 'date',
+          render: (log) => <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{log.date || '—'}</span>
+        }]
+      : []),
     {
       header: 'Check-in Time',
       key: 'checkInTime',
@@ -240,9 +251,9 @@ export const AttendanceScreen = () => {
         gap: 12
       }}>
         <h2 style={{ fontSize: '1.25rem', color: 'var(--text-primary)' }}>
-          Today's Live Check-ins ({filteredLogs.length})
+          {dateFilter === 'TODAY' ? "Today's Live Check-ins" : dateFilter === 'YESTERDAY' ? "Yesterday's Check-ins" : 'Past 7 Days Check-ins'} ({filteredLogs.length})
         </h2>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', width: 'auto', maxWidth: '100%' }}>
           {['TODAY', 'YESTERDAY', 'WEEK'].map((tab) => (
             <button
               key={tab}
@@ -257,7 +268,7 @@ export const AttendanceScreen = () => {
             type="text"
             className="input-control"
             placeholder="Search member..."
-            style={{ width: 180, padding: '6px 12px' }}
+            style={{ flex: '1 1 160px', minWidth: 0, maxWidth: 220, padding: '6px 12px' }}
             value={tableSearch}
             onChange={(e) => setTableSearch(e.target.value)}
           />
@@ -268,9 +279,11 @@ export const AttendanceScreen = () => {
         columns={columns}
         data={filteredLogs}
         emptyMessage={
-          attendanceLogs.length === 0
-            ? "No attendance records for today. Check in members using the form above."
-            : "No attendance logs matching your search."
+          isLoading
+            ? 'Loading attendance records...'
+            : attendanceLogs.length === 0
+              ? `No attendance records found for ${dateFilter === 'TODAY' ? 'today' : dateFilter === 'YESTERDAY' ? 'yesterday' : 'the past 7 days'}.`
+              : 'No attendance logs matching your search.'
         }
       />
     </div>

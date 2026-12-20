@@ -83,7 +83,7 @@ export const AdminLayout = () => {
       {/* Main Viewport */}
       <div className="app-main-viewport">
         <header className="app-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <button
               type="button"
               className="mobile-sidebar-toggle"
@@ -95,9 +95,9 @@ export const AdminLayout = () => {
             <span className="admin-badge">LeopardxGyms Super Admin</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <ThemeToggle />
-            <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+          <div className="app-topbar-right">
+            <ThemeToggle showLabel={false} />
+            <div className="app-topbar-email" title={user?.email || 'admin@fiftyfifty.com'}>
               {user?.email || 'admin@fiftyfifty.com'}
             </div>
           </div>

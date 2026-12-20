@@ -87,7 +87,7 @@ export const MemberDashboardScreen = () => {
               )}
             </div>
           </div>
-          <div style={{ textAlign: 'right' }}>
+          <div className="member-hero-location">
             <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Gym Location</div>
             <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{gymName}</div>
           </div>
@@ -216,8 +216,8 @@ export const MemberDashboardScreen = () => {
             </p>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+          <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+            <table style={{ width: '100%', minWidth: 580, borderCollapse: 'collapse', fontSize: '0.875rem' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left' }}>
                   <th style={{ padding: '10px 12px', color: 'var(--text-secondary)', fontWeight: 600 }}>Receipt #</th>

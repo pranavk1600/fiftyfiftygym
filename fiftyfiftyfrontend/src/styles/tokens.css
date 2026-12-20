@@ -113,6 +113,11 @@
   --table-th-bg: #1a2232;
   --table-row-hover: rgba(255, 255, 255, 0.03);
 
+  /* Brand Navies for Dark Surfaces / Secondary Buttons */
+  --navy-primary: #172554;
+  --navy-dark: #0f172a;
+  --navy-light: #1e293b;
+
   /* Borders & Dividers */
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-focus: rgba(255, 107, 0, 0.5);

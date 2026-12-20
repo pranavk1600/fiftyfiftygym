@@ -159,7 +159,7 @@ export const InquiryDetailModal = ({
         </div>
 
         {/* Key Dates & Interest Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))', gap: 10 }}>
           <div className="profile-stat-box">
             <span className="profile-stat-label">First Inquired</span>
             <span className="profile-stat-value" style={{ fontSize: '0.88rem' }}>

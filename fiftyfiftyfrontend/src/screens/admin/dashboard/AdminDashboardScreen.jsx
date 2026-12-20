@@ -98,7 +98,7 @@ export const AdminDashboardScreen = () => {
       {/* Administrative Overview Cards */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
         gap: 20
       }}>
         {/* Module Card: Gym Management */}
