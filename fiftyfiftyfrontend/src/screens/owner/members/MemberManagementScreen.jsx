@@ -201,7 +201,7 @@ export const MemberManagementScreen = () => {
       const emailNote = emailSent ? ` and invitation email sent to ${created.email}` : '';
       showToast(`Member ${created.name || formData.name} registered${emailNote}! Opening WhatsApp chat...`, 'success');
 
-      // WhatsApp Web Chat Integration: open chat with pre-filled message
+      // WhatsApp Chat Integration: open native app on mobile or WhatsApp Web on desktop
       const memberPhone = created.phone || formData.phone;
       if (memberPhone) {
         const gymName = created.gymName || 'FiftyFifty Gym';

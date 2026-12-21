@@ -1,5 +1,5 @@
-import { formatCurrency, formatExcelDate } from './formatters';
-import { normalizeWhatsAppPhone, openWhatsAppChat } from './whatsappReminder';
+import { formatCurrency, formatExcelDate } from './formatters.js';
+import { normalizeWhatsAppPhone, openWhatsAppChat } from './whatsappReminder.js';
 
 export const INQUIRY_STATUS_META = {
   NEW: { label: 'New', color: '#2563EB', bg: 'rgba(37, 99, 235, 0.12)', border: 'rgba(37, 99, 235, 0.25)' },

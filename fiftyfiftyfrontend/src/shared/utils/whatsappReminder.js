@@ -283,7 +283,8 @@ export const buildWhatsAppReminderMessage = (member, gymName = '5050 Fitness Clu
 };
 
 /**
- * Detects whether the current browser is running on a mobile or tablet device.
+ * Detects whether the current browser is running on a mobile or tablet device
+ * (including iPadOS Safari reporting a Macintosh user agent with touch points).
  */
 export const isMobileDevice = () => {
   if (typeof navigator === 'undefined') return false;
@@ -295,6 +296,9 @@ export const isMobileDevice = () => {
   return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
 };
 
+/**
+ * Validates that a constructed WhatsApp launch URL uses a sanctioned HTTPS host.
+ */
 const isTrustedWhatsAppUrl = (url) =>
   typeof url === 'string' &&
   (url.startsWith('https://wa.me/') || url.startsWith('https://web.whatsapp.com/send?'));
