@@ -252,36 +252,38 @@ export const AddMemberModal = ({
 
     const parsed = result.data;
     const matchedPlan =
-      plans.find((p) => String(p.name || '').trim().toLowerCase() === parsed.membershipType.toLowerCase()) ||
-      plans.find((p) => {
+      (parsed.membershipType && plans.find((p) => String(p.name || '').trim().toLowerCase() === parsed.membershipType.toLowerCase())) ||
+      (parsed.durationMonths && plans.find((p) => {
         const days = p.duration_days || p.durationDays || 30;
         const m = days >= 360 ? 12 : days >= 180 ? 6 : days >= 90 ? 3 : days >= 60 ? 2 : 1;
         return m === parsed.durationMonths;
-      });
+      }));
 
     setForm((prev) => ({
       ...prev,
       // Keep system-generated customMemberId untouched; Excel ID is reference-only
-      name: parsed.name,
-      phone: parsed.phone,
-      email: parsed.email,
-      paymentDate: parsed.paymentDate,
-      joinDate: parsed.joinDate,
-      expiryDate: parsed.expiryDate,
-      durationMonths: parsed.durationMonths,
-      membershipType: parsed.membershipType,
+      name: parsed.name || prev.name,
+      phone: parsed.phone || prev.phone || '',
+      email: parsed.email || prev.email || '',
+      paymentDate: parsed.paymentDate || prev.paymentDate,
+      joinDate: parsed.joinDate || prev.joinDate,
+      expiryDate: parsed.expiryDate || prev.expiryDate,
+      durationMonths: parsed.durationMonths || prev.durationMonths,
+      membershipType: parsed.membershipType || prev.membershipType,
       plan: matchedPlan ? matchedPlan.name : prev.plan,
-      totalAmount: parsed.totalAmount,
-      paidAmount: parsed.paidAmount,
-      balanceAmount: parsed.balanceAmount,
-      receiptNumber: parsed.receiptNumber
+      totalAmount: parsed.totalAmount !== undefined ? parsed.totalAmount : prev.totalAmount,
+      paidAmount: parsed.paidAmount !== undefined ? parsed.paidAmount : prev.paidAmount,
+      balanceAmount: parsed.balanceAmount !== undefined ? parsed.balanceAmount : prev.balanceAmount,
+      receiptNumber: parsed.receiptNumber || prev.receiptNumber
     }));
 
     setErrors({});
     setExcelStatus({
       type: 'success',
       message: 'Excel data imported successfully.',
-      refId: parsed.excelRefId
+      refId: parsed.excelRefId,
+      populatedFields: result.populatedFields || [],
+      warnings: result.warnings || []
     });
   };
 
@@ -461,21 +463,33 @@ export const AddMemberModal = ({
             </div>
 
             {excelStatus && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  color: excelStatus.type === 'success' ? '#16A34A' : 'var(--color-danger, #DC2626)'
-                }}
-              >
-                {excelStatus.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
-                <span>
-                  {excelStatus.message}
-                  {excelStatus.type === 'success' && excelStatus.refId ? ` (Excel Ref ID: ${excelStatus.refId})` : ''}
-                </span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 240px', alignItems: 'flex-end', textAlign: 'right' }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    color: excelStatus.type === 'success' ? '#16A34A' : 'var(--color-danger, #DC2626)'
+                  }}
+                >
+                  {excelStatus.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
+                  <span>
+                    {excelStatus.message}
+                    {excelStatus.type === 'success' && excelStatus.refId ? ` (Excel Ref ID: ${excelStatus.refId})` : ''}
+                  </span>
+                </div>
+                {excelStatus.type === 'success' && excelStatus.populatedFields?.length > 0 && (
+                  <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                    Populated: {excelStatus.populatedFields.join(', ')}
+                  </div>
+                )}
+                {excelStatus.warnings?.length > 0 && (
+                  <div style={{ fontSize: '0.73rem', color: '#D97706', fontWeight: 500 }}>
+                    {excelStatus.warnings.join(' • ')}
+                  </div>
+                )}
               </div>
             )}
           </div>
