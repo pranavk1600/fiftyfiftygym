@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { UserPlus, RefreshCw, Lock, User, Calendar, CreditCard, AlertCircle } from 'lucide-react';
+import { UserPlus, RefreshCw, Lock, User, Calendar, CreditCard, AlertCircle, FileSpreadsheet, ClipboardPaste, Trash2, CheckCircle2 } from 'lucide-react';
 import { Modal } from '../../../../shared/components/Modal/Modal';
 import { Button } from '../../../../shared/components/Button/Button';
 import { PlanSelectDropdown } from './PlanSelectDropdown';
+import { parseExcelMemberRow } from '../../../../shared/utils/excelRowParser';
 
 export const AddMemberModal = ({
   isOpen,
@@ -44,6 +45,15 @@ export const AddMemberModal = ({
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
+  const [excelPasteText, setExcelPasteText] = useState('');
+  const [excelStatus, setExcelStatus] = useState(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setExcelPasteText('');
+      setExcelStatus(null);
+    }
+  }, [isOpen]);
 
   // Synchronize generated IDs (ID and Receipt Number are always identical)
   useEffect(() => {
@@ -233,6 +243,82 @@ export const AddMemberModal = ({
     }));
   };
 
+  const applyExcelRow = (rawText) => {
+    const result = parseExcelMemberRow(rawText);
+    if (!result.ok) {
+      setExcelStatus({ type: 'error', message: result.error });
+      return;
+    }
+
+    const parsed = result.data;
+    const matchedPlan =
+      plans.find((p) => String(p.name || '').trim().toLowerCase() === parsed.membershipType.toLowerCase()) ||
+      plans.find((p) => {
+        const days = p.duration_days || p.durationDays || 30;
+        const m = days >= 360 ? 12 : days >= 180 ? 6 : days >= 90 ? 3 : days >= 60 ? 2 : 1;
+        return m === parsed.durationMonths;
+      });
+
+    setForm((prev) => ({
+      ...prev,
+      // Keep system-generated customMemberId untouched; Excel ID is reference-only
+      name: parsed.name,
+      phone: parsed.phone,
+      email: parsed.email,
+      paymentDate: parsed.paymentDate,
+      joinDate: parsed.joinDate,
+      expiryDate: parsed.expiryDate,
+      durationMonths: parsed.durationMonths,
+      membershipType: parsed.membershipType,
+      plan: matchedPlan ? matchedPlan.name : prev.plan,
+      totalAmount: parsed.totalAmount,
+      paidAmount: parsed.paidAmount,
+      balanceAmount: parsed.balanceAmount,
+      receiptNumber: parsed.receiptNumber
+    }));
+
+    setErrors({});
+    setExcelStatus({
+      type: 'success',
+      message: 'Excel data imported successfully.',
+      refId: parsed.excelRefId
+    });
+  };
+
+  const handleExcelPasteEvent = (e) => {
+    const pasted = e.clipboardData?.getData('text');
+    if (pasted !== undefined) {
+      e.preventDefault();
+      setExcelPasteText(pasted);
+      applyExcelRow(pasted);
+    }
+  };
+
+  const handleExcelImportClick = async () => {
+    if (excelPasteText.trim()) {
+      applyExcelRow(excelPasteText);
+      return;
+    }
+    if (navigator?.clipboard?.readText) {
+      try {
+        const clipText = await navigator.clipboard.readText();
+        if (clipText && clipText.trim()) {
+          setExcelPasteText(clipText);
+          applyExcelRow(clipText);
+          return;
+        }
+      } catch (_err) {
+        // Clipboard permission denied; fall through to inline validation message
+      }
+    }
+    setExcelStatus({ type: 'error', message: 'Please paste a copied row from Excel first.' });
+  };
+
+  const handleExcelClear = () => {
+    setExcelPasteText('');
+    setExcelStatus(null);
+  };
+
   const validateAll = () => {
     const fieldsToValidate = ['customMemberId', 'name', 'phone', 'totalAmount', 'paidAmount'];
     if (form.email && String(form.email).trim()) {
@@ -309,6 +395,92 @@ export const AddMemberModal = ({
       }
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {/* Section 0: Paste Excel Data */}
+        <div
+          className="modal-form-card"
+          style={{
+            borderColor: 'rgba(255, 107, 0, 0.28)',
+            background: 'var(--bg-surface-elevated, #F8FAFC)'
+          }}
+        >
+          <div className="modal-card-header" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FileSpreadsheet size={16} className="modal-card-icon" />
+              <span>Paste Excel Data</span>
+            </div>
+            <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+              Auto-fills fields • System ID #{form.customMemberId} preserved
+            </span>
+          </div>
+
+          <textarea
+            id="excel-paste-input"
+            rows={2}
+            className="input-control"
+            placeholder="Copy a complete member row from Excel and paste it here."
+            value={excelPasteText}
+            onChange={(e) => {
+              setExcelPasteText(e.target.value);
+              if (excelStatus) setExcelStatus(null);
+            }}
+            onPaste={handleExcelPasteEvent}
+            disabled={isSubmitting}
+            style={{
+              resize: 'vertical',
+              minHeight: '58px',
+              fontFamily: 'monospace',
+              fontSize: '0.82rem',
+              lineHeight: 1.45
+            }}
+          />
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleExcelImportClick}
+                disabled={isSubmitting}
+                style={{ height: '32px', padding: '0 12px', fontSize: '0.8rem' }}
+              >
+                <ClipboardPaste size={14} />
+                <span>Paste / Import</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleExcelClear}
+                disabled={isSubmitting || (!excelPasteText && !excelStatus)}
+                style={{ height: '32px', padding: '0 12px', fontSize: '0.8rem' }}
+              >
+                <Trash2 size={14} />
+                <span>Clear</span>
+              </Button>
+            </div>
+
+            {excelStatus && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  color: excelStatus.type === 'success' ? '#16A34A' : 'var(--color-danger, #DC2626)'
+                }}
+              >
+                {excelStatus.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
+                <span>
+                  {excelStatus.message}
+                  {excelStatus.type === 'success' && excelStatus.refId ? ` (Excel Ref ID: ${excelStatus.refId})` : ''}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Section 1: Member Identity */}
         <div className="modal-form-card">
           <div className="modal-card-header">
