@@ -260,7 +260,7 @@ export const AddMemberModal = ({
 
     onSubmit({
       ...form,
-      receiptNumber: form.customMemberId,
+      receiptNumber: String(form.receiptNumber || form.customMemberId || '').trim(),
       totalAmount: parseFloat(form.totalAmount) || 0,
       paidAmount: parseFloat(form.paidAmount) || 0,
       balanceAmount: parseFloat(form.balanceAmount) || 0
@@ -597,14 +597,13 @@ export const AddMemberModal = ({
                 id="new-member-receipt-no"
                 type="text"
                 className="input-control"
-                value={form.customMemberId}
-                readOnly
-                disabled
+                placeholder="e.g. 2172"
+                value={form.receiptNumber}
+                onChange={(e) => handleChange('receiptNumber', e.target.value)}
+                disabled={isSubmitting}
                 style={{
                   fontWeight: 700,
-                  backgroundColor: 'var(--bg-surface-elevated, #F8FAFC)',
-                  color: 'var(--text-primary)',
-                  cursor: 'default'
+                  color: 'var(--text-primary)'
                 }}
               />
             </div>

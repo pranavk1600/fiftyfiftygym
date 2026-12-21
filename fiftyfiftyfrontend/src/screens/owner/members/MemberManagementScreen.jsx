@@ -332,6 +332,11 @@ export const MemberManagementScreen = () => {
         'success'
       );
 
+      // 1b. Refresh receipt list if Receipt Preview is currently open for this member
+      if (isReceiptModalOpen && receiptMember?.id === memberId) {
+        await handleOpenReceiptModal(renewed, receiptNo);
+      }
+
       // 2. WhatsApp renewal notification (new browser tab, non-blocking)
       let waBlockedResult = null;
       let waPhone = null;
@@ -512,7 +517,7 @@ export const MemberManagementScreen = () => {
         const matched = targetReceiptNumber
           ? receipts.find((r) => String(r.receiptNumber) === String(targetReceiptNumber))
           : null;
-        setSelectedReceipt(matched || receipts[0]);
+        setSelectedReceipt(matched || receipts[receipts.length - 1]);
       }
     } catch (err) {
       console.error('Failed to load member receipts:', err);

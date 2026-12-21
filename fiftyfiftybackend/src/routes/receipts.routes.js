@@ -155,25 +155,48 @@ router.get('/member/:memberId', authenticate, async (req, res, next) => {
       }
     }
 
-    const result = await db.query(`
-      SELECT 
-        r.id, r.receipt_number AS "receiptNumber", r.gym_id AS "gymId", r.member_id AS "memberId",
-        r.plan_name AS "planName", r.amount, r.payment_status AS "paymentStatus",
-        r.receipt_type AS "receiptType", r.storage_path AS "storagePath",
-        TO_CHAR(r.issued_date, 'YYYY-MM-DD') AS "issuedDate",
-        TO_CHAR(COALESCE(r.join_date, s.start_date, m.join_date), 'YYYY-MM-DD') AS "joinDate",
-        TO_CHAR(COALESCE(r.expiry_date, s.end_date, m.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
-        r.payment_reference AS "paymentReference", r.payment_mode AS "paymentMode",
-        r.created_at AS "createdAt",
-        m.full_name AS "memberName", m.email AS "memberEmail",
-        g.name AS "gymName"
-      FROM membership_receipts r
-      JOIN members m ON m.id = r.member_id
-      JOIN gyms g ON g.id = r.gym_id
-      LEFT JOIN member_subscriptions s ON s.id = r.membership_subscription_id
-      WHERE r.member_id = $1
-      ORDER BY r.created_at DESC;
-    `, [memberId]);
+    let result;
+    try {
+      result = await db.query(`
+        SELECT 
+          r.id, r.receipt_number AS "receiptNumber", r.gym_id AS "gymId", r.member_id AS "memberId",
+          r.plan_name AS "planName", r.amount, r.payment_status AS "paymentStatus",
+          r.receipt_type AS "receiptType", r.storage_path AS "storagePath",
+          TO_CHAR(r.issued_date, 'YYYY-MM-DD') AS "issuedDate",
+          TO_CHAR(COALESCE(r.join_date, s.start_date, m.join_date), 'YYYY-MM-DD') AS "joinDate",
+          TO_CHAR(COALESCE(r.expiry_date, s.end_date, m.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
+          r.payment_reference AS "paymentReference", r.payment_mode AS "paymentMode",
+          r.created_at AS "createdAt",
+          m.full_name AS "memberName", m.email AS "memberEmail",
+          g.name AS "gymName"
+        FROM membership_receipts r
+        JOIN members m ON m.id = r.member_id
+        JOIN gyms g ON g.id = r.gym_id
+        LEFT JOIN member_subscriptions s ON s.id = r.membership_subscription_id
+        WHERE r.member_id = $1 AND r.gym_id = $2
+        ORDER BY r.issued_date ASC NULLS LAST, r.created_at ASC;
+      `, [memberId, member.gym_id]);
+    } catch (_colErr) {
+      result = await db.query(`
+        SELECT 
+          r.id, r.receipt_number AS "receiptNumber", r.gym_id AS "gymId", r.member_id AS "memberId",
+          r.plan_name AS "planName", r.amount, r.payment_status AS "paymentStatus",
+          r.receipt_type AS "receiptType", r.storage_path AS "storagePath",
+          TO_CHAR(r.issued_date, 'YYYY-MM-DD') AS "issuedDate",
+          TO_CHAR(COALESCE(s.start_date, m.join_date), 'YYYY-MM-DD') AS "joinDate",
+          TO_CHAR(COALESCE(s.end_date, m.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
+          r.payment_reference AS "paymentReference", r.payment_mode AS "paymentMode",
+          r.created_at AS "createdAt",
+          m.full_name AS "memberName", m.email AS "memberEmail",
+          g.name AS "gymName"
+        FROM membership_receipts r
+        JOIN members m ON m.id = r.member_id
+        JOIN gyms g ON g.id = r.gym_id
+        LEFT JOIN member_subscriptions s ON s.id = r.membership_subscription_id
+        WHERE r.member_id = $1 AND r.gym_id = $2
+        ORDER BY r.issued_date ASC NULLS LAST, r.created_at ASC;
+      `, [memberId, member.gym_id]);
+    }
 
     // Attach short-lived signed URLs for each receipt
     const enrichedReceipts = await Promise.all(

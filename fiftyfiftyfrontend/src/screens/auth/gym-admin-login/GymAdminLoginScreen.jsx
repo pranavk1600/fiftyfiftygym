@@ -22,7 +22,7 @@ export const GymAdminLoginScreen = () => {
     if (isAuthenticated) {
       const normalizedRole = (role || '').toUpperCase();
       if (normalizedRole === 'GYM_OWNER') {
-        navigate('/owner/dashboard', { replace: true });
+        navigate('/owner/members', { replace: true });
       }
     }
   }, [isAuthenticated, role, navigate]);
@@ -48,7 +48,7 @@ export const GymAdminLoginScreen = () => {
 
       login(user, token);
       showToast(`Welcome back, ${user.fullName || 'Gym Owner'}!`, 'success');
-      navigate('/owner/dashboard', { replace: true });
+      navigate('/owner/members', { replace: true });
     } catch (err) {
       const errorMsg = err.response?.data?.message || err.message || 'Invalid email or password';
       showToast(errorMsg, 'danger');

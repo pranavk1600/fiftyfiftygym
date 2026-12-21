@@ -53,7 +53,7 @@ export const EditMemberModal = ({
         totalAmount: total,
         paidAmount: paid,
         balanceAmount: bal,
-        receiptNumber: member.receiptNumber || '',
+        receiptNumber: member.receiptNumber || member.customMemberId || '',
         status: member.status || 'active'
       });
       setErrors({});
@@ -225,7 +225,7 @@ export const EditMemberModal = ({
 
     onSubmit({
       ...form,
-      receiptNumber: form.customMemberId,
+      receiptNumber: form.receiptNumber || form.customMemberId,
       totalAmount: parseFloat(form.totalAmount) || 0,
       paidAmount: parseFloat(form.paidAmount) || 0,
       balanceAmount: parseFloat(form.balanceAmount) || 0
@@ -563,14 +563,13 @@ export const EditMemberModal = ({
                 id="edit-member-receipt-no"
                 type="text"
                 className="input-control"
-                value={form.customMemberId}
-                readOnly
-                disabled
+                placeholder="e.g. 2171"
+                value={form.receiptNumber}
+                onChange={(e) => handleChange('receiptNumber', e.target.value)}
+                disabled={isSubmitting}
                 style={{
                   fontWeight: 700,
-                  backgroundColor: 'var(--bg-surface-elevated, #F8FAFC)',
-                  color: 'var(--text-primary)',
-                  cursor: 'default'
+                  color: 'var(--text-primary)'
                 }}
               />
             </div>

@@ -396,3 +396,458 @@ export const compareMembersByIdAsc = (a, b) => {
   if (rawCmp !== 0) return rawCmp;
   return String(a?.id ?? '').localeCompare(String(b?.id ?? ''));
 };
+
+/**
+ * Normalizes a date input (YYYY-MM-DD, ISO timestamp, or DD-MM-YYYY / DD/MM/YYYY)
+ * to a strict YYYY-MM-DD string. Returns null if empty or invalid.
+ */
+export const normalizeDateToYMD = (rawDate) => {
+  if (rawDate === null || rawDate === undefined) return null;
+  const str = String(rawDate).trim();
+  if (!str) return null;
+
+  let year;
+  let month;
+  let day;
+
+  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T|\s)/);
+  if (isoMatch) {
+    year = parseInt(isoMatch[1], 10);
+    month = parseInt(isoMatch[2], 10);
+    day = parseInt(isoMatch[3], 10);
+  } else {
+    const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (!dmyMatch) return null;
+    day = parseInt(dmyMatch[1], 10);
+    month = parseInt(dmyMatch[2], 10);
+    year = parseInt(dmyMatch[3], 10);
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+
+/**
+ * Synchronizes an edited member's Payment Date to the single corresponding
+ * receipt, subscription, and payment record without altering amounts, modes,
+ * receipt numbers, statuses, or unrelated historical records.
+ */
+export const syncMemberPaymentDate = async ({
+  dbClient = db,
+  gymId,
+  memberId,
+  memberName,
+  paymentDate,
+  receiptNumber,
+  paymentId
+}) => {
+  const normalizedDate = normalizeDateToYMD(paymentDate);
+  if (!normalizedDate || !memberId) {
+    return {
+      normalizedDate: null,
+      updatedReceiptId: null,
+      updatedSubscriptionId: null,
+      updatedPaymentId: null
+    };
+  }
+
+  const cleanReceipt = receiptNumber ? String(receiptNumber).trim() : null;
+  let matchedReceipt = null;
+  let updatedReceiptId = null;
+  let updatedSubscriptionId = null;
+  let updatedPaymentId = null;
+
+  // 1. Locate & update the corresponding membership_receipts row
+  try {
+    if (cleanReceipt) {
+      const rcpByNum = await dbClient.query(
+        `SELECT id, payment_id AS "paymentId", membership_subscription_id AS "subscriptionId", receipt_number AS "receiptNumber"
+         FROM membership_receipts
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''} AND receipt_number = $${gymId ? 3 : 2}
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId, cleanReceipt] : [memberId, cleanReceipt]
+      );
+      if (rcpByNum.rows.length > 0) {
+        matchedReceipt = rcpByNum.rows[0];
+      }
+    }
+
+    if (!matchedReceipt) {
+      const latestRcp = await dbClient.query(
+        `SELECT id, payment_id AS "paymentId", membership_subscription_id AS "subscriptionId", receipt_number AS "receiptNumber"
+         FROM membership_receipts
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+         ORDER BY issued_date DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId] : [memberId]
+      );
+      if (latestRcp.rows.length > 0) {
+        matchedReceipt = latestRcp.rows[0];
+      }
+    }
+
+    if (matchedReceipt?.id) {
+      await dbClient.query(
+        `UPDATE membership_receipts
+         SET issued_date = $1::date
+         WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}`,
+        gymId ? [normalizedDate, matchedReceipt.id, gymId] : [normalizedDate, matchedReceipt.id]
+      );
+      updatedReceiptId = matchedReceipt.id;
+    }
+  } catch (err) {
+    console.warn('[PaymentDate Sync - Receipt Notice]:', err.message);
+  }
+
+  // 2. Locate & update the corresponding member_subscriptions row
+  try {
+    let targetSubId = matchedReceipt?.subscriptionId || null;
+
+    if (!targetSubId && cleanReceipt) {
+      const subByRcp = await dbClient.query(
+        `SELECT id
+         FROM member_subscriptions
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''} AND receipt_number = $${gymId ? 3 : 2}
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId, cleanReceipt] : [memberId, cleanReceipt]
+      );
+      if (subByRcp.rows.length > 0) {
+        targetSubId = subByRcp.rows[0].id;
+      }
+    }
+
+    if (!targetSubId) {
+      const latestSub = await dbClient.query(
+        `SELECT id
+         FROM member_subscriptions
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+         ORDER BY start_date DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId] : [memberId]
+      );
+      if (latestSub.rows.length > 0) {
+        targetSubId = latestSub.rows[0].id;
+      }
+    }
+
+    if (targetSubId) {
+      await dbClient.query(
+        `UPDATE member_subscriptions
+         SET payment_date = $1::date
+         WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}`,
+        gymId ? [normalizedDate, targetSubId, gymId] : [normalizedDate, targetSubId]
+      );
+      updatedSubscriptionId = targetSubId;
+    }
+  } catch (err) {
+    console.warn('[PaymentDate Sync - Subscription Notice]:', err.message);
+  }
+
+  // 3. Locate & update the single corresponding payments row (never create duplicates or touch other rows)
+  try {
+    let targetPayId = paymentId || matchedReceipt?.paymentId || null;
+
+    if (targetPayId) {
+      const directRes = await dbClient.query(
+        `UPDATE payments
+         SET date = $1::date
+         WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}
+         RETURNING id`,
+        gymId ? [normalizedDate, targetPayId, gymId] : [normalizedDate, targetPayId]
+      );
+      if (directRes.rows.length > 0) {
+        updatedPaymentId = directRes.rows[0].id;
+      } else {
+        targetPayId = null;
+      }
+    }
+
+    if (!updatedPaymentId && cleanReceipt) {
+      const byReceiptNotes = await dbClient.query(
+        `SELECT id
+         FROM payments
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+           AND (
+             notes ILIKE $${gymId ? 3 : 2}
+             OR notes ILIKE $${gymId ? 4 : 3}
+             OR notes ILIKE $${gymId ? 5 : 4}
+           )
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        gymId
+          ? [memberId, gymId, `%Receipt #${cleanReceipt}%`, `%Receipt: ${cleanReceipt}%`, `%${cleanReceipt}%`]
+          : [memberId, `%Receipt #${cleanReceipt}%`, `%Receipt: ${cleanReceipt}%`, `%${cleanReceipt}%`]
+      );
+      if (byReceiptNotes.rows.length > 0) {
+        const payId = byReceiptNotes.rows[0].id;
+        const updRes = await dbClient.query(
+          `UPDATE payments
+           SET date = $1::date
+           WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}
+           RETURNING id`,
+          gymId ? [normalizedDate, payId, gymId] : [normalizedDate, payId]
+        );
+        if (updRes.rows.length > 0) {
+          updatedPaymentId = updRes.rows[0].id;
+        }
+      }
+    }
+
+    if (!updatedPaymentId) {
+      const latestMemberPay = await dbClient.query(
+        `SELECT id
+         FROM payments
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+         ORDER BY date DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId] : [memberId]
+      );
+      if (latestMemberPay.rows.length > 0) {
+        const payId = latestMemberPay.rows[0].id;
+        const updRes = await dbClient.query(
+          `UPDATE payments
+           SET date = $1::date
+           WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}
+           RETURNING id`,
+          gymId ? [normalizedDate, payId, gymId] : [normalizedDate, payId]
+        );
+        if (updRes.rows.length > 0) {
+          updatedPaymentId = updRes.rows[0].id;
+        }
+      }
+    }
+
+    if (!updatedPaymentId && memberName && gymId) {
+      const legacyByName = await dbClient.query(
+        `SELECT id
+         FROM payments
+         WHERE gym_id = $1
+           AND member_id IS NULL
+           AND LOWER(TRIM(member_name)) = LOWER(TRIM($2))
+         ORDER BY date DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        [gymId, String(memberName).trim()]
+      );
+      if (legacyByName.rows.length > 0) {
+        const payId = legacyByName.rows[0].id;
+        const updRes = await dbClient.query(
+          `UPDATE payments
+           SET date = $1::date
+           WHERE id = $2 AND gym_id = $3
+           RETURNING id`,
+          [normalizedDate, payId, gymId]
+        );
+        if (updRes.rows.length > 0) {
+          updatedPaymentId = updRes.rows[0].id;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[PaymentDate Sync - Payment Notice]:', err.message);
+  }
+
+  return {
+    normalizedDate,
+    updatedReceiptId,
+    updatedSubscriptionId,
+    updatedPaymentId
+  };
+};
+
+/**
+ * Synchronizes an edited member's Receipt Number to the corresponding
+ * membership_receipts, member_subscriptions, and payments (notes) records
+ * without altering Member ID, amounts, modes, or creating duplicate records.
+ */
+export const syncMemberReceiptNumber = async ({
+  dbClient = db,
+  gymId,
+  memberId,
+  oldReceiptNumber,
+  newReceiptNumber
+}) => {
+  const cleanNew = newReceiptNumber ? String(newReceiptNumber).trim() : '';
+  const cleanOld = oldReceiptNumber ? String(oldReceiptNumber).trim() : '';
+  if (!cleanNew || !memberId) {
+    return {
+      updatedReceiptId: null,
+      updatedSubscriptionId: null,
+      updatedPaymentId: null
+    };
+  }
+
+  let matchedReceipt = null;
+  let updatedReceiptId = null;
+  let updatedSubscriptionId = null;
+  let updatedPaymentId = null;
+
+  // 1. Locate & update the corresponding membership_receipts row
+  try {
+    if (cleanOld) {
+      const rcpByOld = await dbClient.query(
+        `SELECT id, payment_id AS "paymentId", membership_subscription_id AS "subscriptionId",
+                receipt_number AS "receiptNumber", payment_reference AS "paymentReference"
+         FROM membership_receipts
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''} AND receipt_number = $${gymId ? 3 : 2}
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId, cleanOld] : [memberId, cleanOld]
+      );
+      if (rcpByOld.rows.length > 0) {
+        matchedReceipt = rcpByOld.rows[0];
+      }
+    }
+
+    if (!matchedReceipt) {
+      const latestRcp = await dbClient.query(
+        `SELECT id, payment_id AS "paymentId", membership_subscription_id AS "subscriptionId",
+                receipt_number AS "receiptNumber", payment_reference AS "paymentReference"
+         FROM membership_receipts
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+         ORDER BY issued_date DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId] : [memberId]
+      );
+      if (latestRcp.rows.length > 0) {
+        matchedReceipt = latestRcp.rows[0];
+      }
+    }
+
+    if (matchedReceipt?.id) {
+      let nextPaymentRef = matchedReceipt.paymentReference || null;
+      const oldRefToken = cleanOld || matchedReceipt.receiptNumber;
+      if (nextPaymentRef && oldRefToken && nextPaymentRef.includes(oldRefToken)) {
+        nextPaymentRef = nextPaymentRef.replace(oldRefToken, cleanNew);
+      }
+
+      await dbClient.query(
+        `UPDATE membership_receipts
+         SET receipt_number = $1,
+             payment_reference = COALESCE($2, payment_reference)
+         WHERE id = $3 ${gymId ? 'AND gym_id = $4' : ''}`,
+        gymId
+          ? [cleanNew, nextPaymentRef, matchedReceipt.id, gymId]
+          : [cleanNew, nextPaymentRef, matchedReceipt.id]
+      );
+      updatedReceiptId = matchedReceipt.id;
+    }
+  } catch (err) {
+    console.warn('[ReceiptNumber Sync - Receipt Notice]:', err.message);
+    if (err.code === '23505') {
+      throw err;
+    }
+  }
+
+  // 2. Locate & update the corresponding member_subscriptions row
+  try {
+    let targetSubId = matchedReceipt?.subscriptionId || null;
+
+    if (!targetSubId && cleanOld) {
+      const subByOld = await dbClient.query(
+        `SELECT id
+         FROM member_subscriptions
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''} AND receipt_number = $${gymId ? 3 : 2}
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId, cleanOld] : [memberId, cleanOld]
+      );
+      if (subByOld.rows.length > 0) {
+        targetSubId = subByOld.rows[0].id;
+      }
+    }
+
+    if (!targetSubId) {
+      const latestSub = await dbClient.query(
+        `SELECT id
+         FROM member_subscriptions
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+         ORDER BY start_date DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        gymId ? [memberId, gymId] : [memberId]
+      );
+      if (latestSub.rows.length > 0) {
+        targetSubId = latestSub.rows[0].id;
+      }
+    }
+
+    if (targetSubId) {
+      await dbClient.query(
+        `UPDATE member_subscriptions
+         SET receipt_number = $1
+         WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}`,
+        gymId ? [cleanNew, targetSubId, gymId] : [cleanNew, targetSubId]
+      );
+      updatedSubscriptionId = targetSubId;
+    }
+  } catch (err) {
+    console.warn('[ReceiptNumber Sync - Subscription Notice]:', err.message);
+  }
+
+  // 3. Update the receipt reference in the matching payments.notes (if present)
+  try {
+    let targetPay = null;
+    const payId = matchedReceipt?.paymentId || null;
+
+    if (payId) {
+      const payRes = await dbClient.query(
+        `SELECT id, notes FROM payments WHERE id = $1 ${gymId ? 'AND gym_id = $2' : ''} LIMIT 1`,
+        gymId ? [payId, gymId] : [payId]
+      );
+      if (payRes.rows.length > 0) {
+        targetPay = payRes.rows[0];
+      }
+    }
+
+    if (!targetPay && cleanOld) {
+      const byNotes = await dbClient.query(
+        `SELECT id, notes
+         FROM payments
+         WHERE member_id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+           AND (
+             notes ILIKE $${gymId ? 3 : 2}
+             OR notes ILIKE $${gymId ? 4 : 3}
+           )
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        gymId
+          ? [memberId, gymId, `%Receipt #${cleanOld}%`, `%Receipt: ${cleanOld}%`]
+          : [memberId, `%Receipt #${cleanOld}%`, `%Receipt: ${cleanOld}%`]
+      );
+      if (byNotes.rows.length > 0) {
+        targetPay = byNotes.rows[0];
+      }
+    }
+
+    if (targetPay?.id) {
+      const oldToken = cleanOld || matchedReceipt?.receiptNumber || '';
+      let nextNotes = targetPay.notes || '';
+      if (oldToken && nextNotes.includes(oldToken)) {
+        nextNotes = nextNotes.replace(oldToken, cleanNew);
+        await dbClient.query(
+          `UPDATE payments SET notes = $1 WHERE id = $2 ${gymId ? 'AND gym_id = $3' : ''}`,
+          gymId ? [nextNotes, targetPay.id, gymId] : [nextNotes, targetPay.id]
+        );
+      }
+      updatedPaymentId = targetPay.id;
+    }
+  } catch (err) {
+    console.warn('[ReceiptNumber Sync - Payment Notice]:', err.message);
+  }
+
+  return {
+    updatedReceiptId,
+    updatedSubscriptionId,
+    updatedPaymentId
+  };
+};

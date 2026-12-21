@@ -169,7 +169,7 @@ export const DynamicGymLoginScreen = () => {
       }
 
       showToast(`Welcome to ${gym?.name || 'Gym'} Owner Portal, ${user.fullName || 'Owner'}!`, 'success');
-      navigate('/owner/dashboard');
+      navigate('/owner/members');
     } catch (err) {
       const message =
         err.response?.data?.message ||

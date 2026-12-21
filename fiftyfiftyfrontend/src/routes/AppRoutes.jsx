@@ -109,7 +109,7 @@ export const AppRoutes = () => {
         {/* 2. Gym Owner Protected Routes */}
         <Route element={<RoleRoute allowedRoles={['GYM_OWNER']} />}>
           <Route element={<OwnerLayout />}>
-            <Route path="/owner" element={<Navigate to="/owner/dashboard" replace />} />
+            <Route path="/owner" element={<Navigate to="/owner/members" replace />} />
             <Route path="/owner/dashboard" element={<OwnerDashboardScreen />} />
             <Route path="/owner/members" element={<MemberManagementScreen />} />
             <Route path="/owner/inquiries" element={<InquiriesScreen />} />

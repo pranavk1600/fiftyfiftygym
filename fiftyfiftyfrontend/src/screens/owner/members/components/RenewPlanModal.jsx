@@ -55,6 +55,7 @@ export const RenewPlanModal = ({
     totalAmount: 1200,
     paidAmount: 1200,
     balanceAmount: 0,
+    receiptNumber: '',
     mode: 'UPI',
     notes: '',
     phone: '',
@@ -98,6 +99,7 @@ export const RenewPlanModal = ({
       totalAmount: price,
       paidAmount: price,
       balanceAmount: 0,
+      receiptNumber: '',
       mode: 'UPI',
       notes: '',
       phone: existingPhone,
@@ -174,6 +176,9 @@ export const RenewPlanModal = ({
     if (isNaN(total) || total < 0) newErrors.totalAmount = 'Total fee must be ₹0 or greater';
     if (isNaN(paid) || paid < 0) newErrors.paidAmount = 'Received amount must be ₹0 or greater';
     else if (paid > total) newErrors.paidAmount = 'Received amount cannot exceed total fee';
+    if (!String(form.receiptNumber || '').trim()) {
+      newErrors.receiptNumber = 'Receipt Number is required';
+    }
 
     const trimmedPhone = String(form.phone || '').trim();
     if (trimmedPhone || form.openWhatsApp) {
@@ -218,6 +223,7 @@ export const RenewPlanModal = ({
       totalAmount: parseFloat(form.totalAmount) || 0,
       paidAmount: parseFloat(form.paidAmount) || 0,
       balanceAmount: parseFloat(form.balanceAmount) || 0,
+      receiptNumber: String(form.receiptNumber || '').trim(),
       mode: form.mode,
       notes: form.notes,
       phone: phoneCheck?.valid ? phoneCheck.phone10 : undefined,
@@ -526,6 +532,29 @@ export const RenewPlanModal = ({
                   }}
                 />
               </div>
+            </div>
+
+            <div className="input-group">
+              <label className="input-label" htmlFor="renew-receipt-no">
+                Receipt Number <span className="label-required">*</span>
+              </label>
+              <input
+                id="renew-receipt-no"
+                type="text"
+                className={`input-control ${errors.receiptNumber ? 'input-error is-invalid' : ''}`}
+                placeholder="e.g. 2968"
+                value={form.receiptNumber}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setForm((prev) => ({ ...prev, receiptNumber: val }));
+                  if (errors.receiptNumber && String(val).trim()) {
+                    setErrors((prev) => ({ ...prev, receiptNumber: '' }));
+                  }
+                }}
+                disabled={isSubmitting}
+                style={{ height: '42px', fontWeight: 700 }}
+              />
+              {errors.receiptNumber && <span className="form-error-text">{errors.receiptNumber}</span>}
             </div>
 
             <div className="input-group">
