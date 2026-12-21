@@ -29,6 +29,9 @@ import {
   syncExpiredStatusesForGym,
   normalizeIndianMobileNumber,
   recalculateMemberPaymentSummary,
+  normalizeDateToYMD,
+  syncMemberPaymentDate,
+  syncMemberReceiptNumber,
   MEMBER_NUMERIC_ORDER_BY_SQL,
   MEMBER_FALLBACK_ORDER_BY_SQL
 } from '../services/member.service.js';
@@ -1059,6 +1062,7 @@ router.post('/:id/renew', async (req, res, next) => {
       totalAmount,
       paidAmount,
       balanceAmount,
+      receiptNumber: manualReceiptNumber,
       mode,
       paymentMode,
       notes,
@@ -1206,8 +1210,52 @@ router.post('/:id/renew', async (req, res, next) => {
       [existing.id]
     );
 
-    // 5. Generate unique sequential receipt number (keeping Member ID unchanged)
-    const receiptNumber = await getNextReceiptNumber(gymId, client);
+    // 5. Use manually entered receipt number (with uniqueness check) or auto-generate if omitted
+    let receiptNumber;
+    if (manualReceiptNumber !== undefined) {
+      const cleanManualReceipt = manualReceiptNumber !== null ? String(manualReceiptNumber).trim() : '';
+      if (!cleanManualReceipt) {
+        await client.query('ROLLBACK');
+        return ApiResponse.error(res, 'Receipt number is required', 400);
+      }
+
+      const dupMemberReceipt = await client.query(
+        `SELECT id, full_name AS "fullName", custom_member_id AS "customMemberId"
+         FROM members
+         WHERE gym_id = $1 AND LOWER(TRIM(receipt_number)) = LOWER(TRIM($2))
+         LIMIT 1`,
+        [gymId, cleanManualReceipt]
+      );
+      if (dupMemberReceipt.rows.length > 0) {
+        const dup = dupMemberReceipt.rows[0];
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          success: false,
+          errorType: 'DUPLICATE_RECEIPT_NUMBER',
+          message: `Receipt number ${cleanManualReceipt} already exists for ${dup.fullName} (ID: #${dup.customMemberId || dup.id}).`
+        });
+      }
+
+      const dupReceiptTable = await client.query(
+        `SELECT id, member_id AS "memberId", gym_id AS "gymId"
+         FROM membership_receipts
+         WHERE LOWER(TRIM(receipt_number)) = LOWER(TRIM($1))
+         LIMIT 1`,
+        [cleanManualReceipt]
+      );
+      if (dupReceiptTable.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          success: false,
+          errorType: 'DUPLICATE_RECEIPT_NUMBER',
+          message: `Receipt number ${cleanManualReceipt} already exists. Please enter a unique receipt number.`
+        });
+      }
+
+      receiptNumber = cleanManualReceipt;
+    } else {
+      receiptNumber = await getNextReceiptNumber(gymId, client);
+    }
 
     // 6. Insert new subscription history record
     const newSubStatus = newExpiryDate < todayStr ? 'EXPIRED' : 'ACTIVE';
@@ -1334,6 +1382,7 @@ router.post('/:id/renew', async (req, res, next) => {
     const computedReceiptType = calcPaidAmount > 0 ? 'PAYMENT_RECEIPT' : 'REGISTRATION_ACKNOWLEDGEMENT';
     const computedPaymentRef = calcPaidAmount > 0 ? `REN-${receiptNumber}` : 'PENDING_CONFIRMATION';
 
+    let storagePath = `receipts/${gymId}/${updatedMember.id}/${receiptNumber}.pdf`;
     try {
       pdfBuffer = await generateMembershipReceiptPdf({
         gym: {
@@ -1378,7 +1427,12 @@ router.post('/:id/renew', async (req, res, next) => {
         receiptNumber,
         pdfBuffer
       });
+      storagePath = uploadResult.storagePath || storagePath;
+    } catch (pdfErr) {
+      console.error('[Renewal Receipt PDF Error]:', pdfErr.message);
+    }
 
+    try {
       const receiptRes = await db.query(
         `INSERT INTO membership_receipts (
           receipt_number, gym_id, member_id, membership_subscription_id, payment_id,
@@ -1397,7 +1451,7 @@ router.post('/:id/renew', async (req, res, next) => {
           calcPaidAmount > 0 ? calcPaidAmount : planPrice,
           computedPaymentStatus,
           computedReceiptType,
-          uploadResult.storagePath,
+          storagePath,
           newPaymentDate,
           newStartDate,
           newExpiryDate,
@@ -1406,8 +1460,36 @@ router.post('/:id/renew', async (req, res, next) => {
         ]
       );
       receiptRecord = receiptRes.rows[0];
-    } catch (pdfErr) {
-      console.error('[Renewal Receipt PDF Error]:', pdfErr.message);
+    } catch (_rcpColErr) {
+      try {
+        const fbReceiptRes = await db.query(
+          `INSERT INTO membership_receipts (
+            receipt_number, gym_id, member_id, membership_subscription_id, payment_id,
+            plan_name, amount, payment_status, receipt_type, storage_path,
+            issued_date, payment_reference, payment_mode
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          RETURNING id, receipt_number AS "receiptNumber", amount, payment_status AS "paymentStatus", receipt_type AS "receiptType"`,
+          [
+            receiptNumber,
+            gymId,
+            updatedMember.id,
+            createdSub.id,
+            recordedPaymentId,
+            planName,
+            calcPaidAmount > 0 ? calcPaidAmount : planPrice,
+            computedPaymentStatus,
+            computedReceiptType,
+            storagePath,
+            newPaymentDate,
+            computedPaymentRef,
+            computedPaymentMode
+          ]
+        );
+        receiptRecord = fbReceiptRes.rows[0];
+      } catch (fbErr) {
+        console.error('[Renewal Receipt Insert Error]:', fbErr.message);
+      }
     }
 
     // 10. Email dispatch (Renewal email for active portal users; invitation + receipt for unactivated)
@@ -1659,6 +1741,62 @@ router.put('/:id', async (req, res, next) => {
     const calcBalance = balanceAmount !== undefined
       ? parseFloat(balanceAmount)
       : (calcTotal !== null && calcPaid !== null ? Math.max(0, calcTotal - calcPaid) : null);
+    const normalizedPaymentDate = normalizeDateToYMD(paymentDate);
+    const normalizedJoinDate = normalizeDateToYMD(joinDate);
+    const normalizedExpiryDate = normalizeDateToYMD(expiryDate);
+    const cleanReceiptNumber = receiptNumber !== undefined && receiptNumber !== null && String(receiptNumber).trim()
+      ? String(receiptNumber).trim()
+      : null;
+
+    // Fetch existing member to know previous receipt_number and validate receipt uniqueness
+    const existingMemberRes = await db.query(
+      `SELECT id, gym_id AS "gymId", receipt_number AS "receiptNumber"
+       FROM members
+       WHERE id = $1 ${gymId ? 'AND gym_id = $2' : ''}
+       LIMIT 1`,
+      gymId ? [id, gymId] : [id]
+    );
+    if (existingMemberRes.rows.length === 0) {
+      return ApiResponse.error(res, 'Member not found', 404);
+    }
+    const existingMemberRow = existingMemberRes.rows[0];
+    const effectiveGymId = existingMemberRow.gymId || gymId;
+    const oldReceiptNumber = existingMemberRow.receiptNumber || null;
+
+    if (cleanReceiptNumber && cleanReceiptNumber !== oldReceiptNumber) {
+      if (effectiveGymId) {
+        const dupMemberReceipt = await db.query(
+          `SELECT id, full_name AS "fullName"
+           FROM members
+           WHERE gym_id = $1 AND id != $2 AND LOWER(TRIM(receipt_number)) = LOWER(TRIM($3))
+           LIMIT 1`,
+          [effectiveGymId, id, cleanReceiptNumber]
+        );
+        if (dupMemberReceipt.rows.length > 0) {
+          return res.status(409).json({
+            success: false,
+            errorType: 'DUPLICATE_RECEIPT_NUMBER',
+            message: `Receipt number ${cleanReceiptNumber} already exists for another member in this gym.`
+          });
+        }
+      }
+
+      const dupReceiptTable = await db.query(
+        `SELECT id, member_id AS "memberId", gym_id AS "gymId"
+         FROM membership_receipts
+         WHERE LOWER(TRIM(receipt_number)) = LOWER(TRIM($1))
+           AND member_id != $2
+         LIMIT 1`,
+        [cleanReceiptNumber, id]
+      );
+      if (dupReceiptTable.rows.length > 0) {
+        return res.status(409).json({
+          success: false,
+          errorType: 'DUPLICATE_RECEIPT_NUMBER',
+          message: `Receipt number ${cleanReceiptNumber} is already in use.`
+        });
+      }
+    }
 
     try {
       const updateSql = `
@@ -1698,9 +1836,9 @@ router.put('/:id', async (req, res, next) => {
       `;
       const updateParams = [
         name, phone, email, plan || membershipType, status,
-        customMemberId, paymentDate, joinDate, expiryDate,
+        customMemberId, normalizedPaymentDate, normalizedJoinDate, normalizedExpiryDate,
         durationMonths, membershipType || plan,
-        calcTotal, calcPaid, calcBalance, receiptNumber,
+        calcTotal, calcPaid, calcBalance, cleanReceiptNumber,
         id
       ];
       if (gymId) updateParams.push(gymId);
@@ -1710,7 +1848,27 @@ router.put('/:id', async (req, res, next) => {
         return ApiResponse.error(res, 'Member not found', 404);
       }
 
-      return ApiResponse.success(res, formatMemberResponse(result.rows[0]), 'Member updated successfully');
+      const updatedRow = result.rows[0];
+      if (cleanReceiptNumber && cleanReceiptNumber !== oldReceiptNumber) {
+        await syncMemberReceiptNumber({
+          gymId: updatedRow.gymId || effectiveGymId,
+          memberId: updatedRow.id,
+          oldReceiptNumber,
+          newReceiptNumber: cleanReceiptNumber
+        });
+      }
+
+      if (normalizedPaymentDate) {
+        await syncMemberPaymentDate({
+          gymId: updatedRow.gymId || effectiveGymId,
+          memberId: updatedRow.id,
+          memberName: updatedRow.name,
+          paymentDate: normalizedPaymentDate,
+          receiptNumber: cleanReceiptNumber || updatedRow.receiptNumber
+        });
+      }
+
+      return ApiResponse.success(res, formatMemberResponse(updatedRow), 'Member updated successfully');
     } catch (_fallbackErr) {
       // Fallback for unmigrated database
       const fallbackSql = `

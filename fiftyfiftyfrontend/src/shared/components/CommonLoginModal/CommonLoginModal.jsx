@@ -151,7 +151,7 @@ export const CommonLoginModal = ({
       if (userRole === 'SUPER_ADMIN' || userRole === 'PLATFORM_ADMIN') {
         navigate('/admin/dashboard');
       } else if (userRole === 'GYM_OWNER') {
-        navigate('/owner/dashboard');
+        navigate('/owner/members');
       } else if (userRole === 'MEMBER') {
         navigate('/member/dashboard');
       } else {

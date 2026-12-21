@@ -184,6 +184,8 @@ export const PaymentManagementScreen = () => {
         !term ||
         String(p.memberName || '').toLowerCase().includes(term) ||
         String(getDisplayMemberId(p) || '').toLowerCase().includes(term) ||
+        String(p.receiptNumber || '').toLowerCase().includes(term) ||
+        formatDisplayReceiptNumber(p.receiptNumber || '').toLowerCase().includes(term) ||
         String(p.id || '').toLowerCase().includes(term) ||
         formatDisplayReceiptNumber(p.id).toLowerCase().includes(term);
       const matchesMode = modeFilter === 'ALL' || p.mode === modeFilter;
@@ -573,7 +575,7 @@ export const PaymentManagementScreen = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, fontSize: '0.9rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Receipt Number:</span>
               <strong style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>
-                {formatDisplayReceiptNumber(selectedReceipt.id)}
+                {formatDisplayReceiptNumber(selectedReceipt.receiptNumber || selectedReceipt.id)}
               </strong>
             </div>
 

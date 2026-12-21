@@ -51,6 +51,10 @@ router.get('/', async (req, res, next) => {
                  )
                ) AS "customMemberId",
                p.member_name AS "memberName",
+               COALESCE(
+                 (SELECT mr.receipt_number FROM membership_receipts mr WHERE mr.payment_id = p.id ORDER BY mr.created_at DESC LIMIT 1),
+                 NULLIF(TRIM(m.receipt_number), '')
+               ) AS "receiptNumber",
                p.amount,
                p.mode,
                TO_CHAR(p.date, 'YYYY-MM-DD') AS date,

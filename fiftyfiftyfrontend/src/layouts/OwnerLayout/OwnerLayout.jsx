@@ -137,14 +137,14 @@ export const OwnerLayout = () => {
     return raw.toUpperCase();
   };
 
-  // Top navigation items — Attendance positioned after Payments
+  // Top navigation items — Attendance positioned after Payments, Dashboard before Social Media
   const navLinks = [
-    { to: '/owner/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/owner/members', label: 'Members', icon: Users },
     { to: '/owner/inquiries', label: 'Inquiries', icon: ClipboardList },
     { to: '/owner/plans', label: 'Membership Plans', icon: CreditCard },
     { to: '/owner/payments', label: 'Payments', icon: Receipt },
     { to: '/owner/attendance', label: 'Mark Attendance', icon: CalendarCheck },
+    { to: '/owner/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/owner/social-media', label: 'Social Media', icon: Share2 }
   ];
 

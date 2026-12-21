@@ -127,7 +127,7 @@ export const ReceiptViewerModal = ({
       ) : (
         <div>
           {/* Multiple Receipts Selector */}
-          {memberReceipts.length > 1 && (
+          {memberReceipts.length >= 1 && (
             <div style={{
               display: 'flex',
               gap: 8,

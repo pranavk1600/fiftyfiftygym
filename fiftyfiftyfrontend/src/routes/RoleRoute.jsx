@@ -12,7 +12,7 @@ export const RoleRoute = ({ allowedRoles = [] }) => {
 
   if (!hasAccess) {
     if (isSuperAdmin) return <Navigate to="/admin/dashboard" replace />;
-    if (role === 'GYM_OWNER') return <Navigate to="/owner/dashboard" replace />;
+    if (role === 'GYM_OWNER') return <Navigate to="/owner/members" replace />;
     if (role === 'MEMBER') return <Navigate to="/member/dashboard" replace />;
     return <Navigate to="/admin/login" replace />;
   }
