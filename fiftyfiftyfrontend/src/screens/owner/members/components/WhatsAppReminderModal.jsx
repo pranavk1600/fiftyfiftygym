@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../../../../shared/components/Modal/Modal';
 import { Button } from '../../../../shared/components/Button/Button';
+import { WhatsAppLanguageSelector } from '../../../../shared/components/WhatsAppLanguageSelector/WhatsAppLanguageSelector';
 import {
   buildPaymentReminderMessage,
   formatFullIndianDate,
@@ -28,6 +29,7 @@ export const WhatsAppReminderModal = ({
   onVerifyLatestBalance
 }) => {
   const [localMembers, setLocalMembers] = useState([]);
+  const [selectedLanguage, setSelectedLanguage] = useState('en');
   const [openedIds, setOpenedIds] = useState(new Set());
   const [customMessages, setCustomMessages] = useState({});
   const [editingMsgId, setEditingMsgId] = useState(null);
@@ -42,6 +44,7 @@ export const WhatsAppReminderModal = ({
     if (isOpen) {
       const pendingOnly = (members || []).filter((m) => parseFloat(m?.balanceAmount || 0) > 0);
       setLocalMembers(pendingOnly);
+      setSelectedLanguage('en');
       setOpenedIds(new Set());
       setEditingMsgId(pendingOnly.length === 1 ? null : null);
       setEditingPhoneId(null);
@@ -51,7 +54,7 @@ export const WhatsAppReminderModal = ({
 
       const initialMsgs = {};
       pendingOnly.forEach((m) => {
-        initialMsgs[m.id] = buildPaymentReminderMessage(m, gymName) || '';
+        initialMsgs[m.id] = buildPaymentReminderMessage(m, gymName, 'en') || '';
       });
       setCustomMessages(initialMsgs);
     }
@@ -60,6 +63,15 @@ export const WhatsAppReminderModal = ({
   if (!isOpen) return null;
 
   const isSingle = localMembers.length === 1;
+
+  const handleSelectLanguage = (lang) => {
+    setSelectedLanguage(lang);
+    const updatedMsgs = {};
+    localMembers.forEach((m) => {
+      updatedMsgs[m.id] = buildPaymentReminderMessage(m, gymName, lang) || '';
+    });
+    setCustomMessages(updatedMsgs);
+  };
 
   const handleStartEditPhone = (member) => {
     setEditingPhoneId(member.id);
@@ -142,7 +154,7 @@ export const WhatsAppReminderModal = ({
         );
 
         if (balanceChanged) {
-          const freshMessage = buildPaymentReminderMessage(targetMember, gymName) || '';
+          const freshMessage = buildPaymentReminderMessage(targetMember, gymName, selectedLanguage) || '';
           setCustomMessages((prev) => ({
             ...prev,
             [member.id]: freshMessage
@@ -169,7 +181,7 @@ export const WhatsAppReminderModal = ({
 
       const message =
         customMessages[member.id]?.trim() ||
-        buildPaymentReminderMessage(targetMember, gymName);
+        buildPaymentReminderMessage(targetMember, gymName, selectedLanguage);
 
       if (!message) {
         setStatusNotice({
@@ -233,6 +245,11 @@ export const WhatsAppReminderModal = ({
         <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
           Review the payment details and pre-filled message generated from live database records. Click <strong>Open WhatsApp</strong> to launch WhatsApp and send the reminder.
         </p>
+
+        <WhatsAppLanguageSelector
+          value={selectedLanguage}
+          onChange={handleSelectLanguage}
+        />
 
         {statusNotice && (
           <div

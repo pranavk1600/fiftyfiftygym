@@ -208,12 +208,13 @@ export const detectReminderContext = (member) => {
  * Builds the Professional Payment Reminder WhatsApp message strictly from dynamic member data.
  * Returns null if Balance Due is ₹0 or less so reminders are never generated for paid members.
  */
-export const buildPaymentReminderMessage = (member, gymName = '5050 Fitness Club') => {
+export const buildPaymentReminderMessage = (member, gymName = '5050 Fitness Club', language = 'en') => {
   const balanceNum = parseFloat(member?.balanceAmount || 0);
   if (!Number.isFinite(balanceNum) || balanceNum <= 0) {
     return null;
   }
 
+  const lang = language === 'hi' || language === 'mr' ? language : 'en';
   const resolvedGym = String(member?.gymName || gymName || '5050 Fitness Club').trim() || '5050 Fitness Club';
   const memberName = String(member?.name || 'Member').trim();
   const memberId = String(member?.customMemberId || member?.id || '—').trim();
@@ -227,12 +228,12 @@ export const buildPaymentReminderMessage = (member, gymName = '5050 Fitness Club
   const endDate = member?.expiryDate ? formatFullIndianDate(member.expiryDate) : null;
   const validityStr =
     startDate && endDate
-      ? `${startDate} to ${endDate}`
+      ? (lang === 'hi' ? `${startDate} से ${endDate}` : lang === 'mr' ? `${startDate} ते ${endDate}` : `${startDate} to ${endDate}`)
       : endDate
-        ? `Valid until ${endDate}`
+        ? (lang === 'hi' ? `${endDate} तक वैध` : lang === 'mr' ? `${endDate} पर्यंत वैध` : `Valid until ${endDate}`)
         : startDate
-          ? `From ${startDate}`
-          : 'As per active membership';
+          ? (lang === 'hi' ? `${startDate} से` : lang === 'mr' ? `${startDate} पासून` : `From ${startDate}`)
+          : (lang === 'hi' ? 'सक्रिय मेंबरशिप के अनुसार' : lang === 'mr' ? 'सक्रिय मेंबरशिपनुसार' : 'As per active membership');
 
   const totalNum = parseFloat(member?.totalAmount || 0);
   const receivedNum = parseFloat(member?.paidAmount ?? member?.receivedAmount ?? 0);
@@ -240,6 +241,76 @@ export const buildPaymentReminderMessage = (member, gymName = '5050 Fitness Club
   const totalFormatted = formatIndianRupeeAmount(Number.isFinite(totalNum) ? totalNum : balanceNum);
   const receivedFormatted = formatIndianRupeeAmount(Number.isFinite(receivedNum) ? receivedNum : 0);
   const balanceFormatted = formatIndianRupeeAmount(balanceNum);
+
+  if (lang === 'hi') {
+    return [
+      `नमस्ते *${memberName}*,`,
+      ``,
+      `*${resolvedGym}* की ओर से शुभकामनाएँ!`,
+      ``,
+      `यह आपके लंबित मेंबरशिप भुगतान के संबंध में एक विनम्र रिमाइंडर है।`,
+      ``,
+      `हमारे रिकॉर्ड के अनुसार, निम्नलिखित राशि वर्तमान में बकाया है:`,
+      ``,
+      `*मेंबरशिप विवरण*`,
+      `मेंबर आईडी: #${memberId}`,
+      `सदस्य का नाम: ${memberName}`,
+      `मेंबरशिप प्लान: ${planName}`,
+      `मेंबरशिप वैधता: ${validityStr}`,
+      ``,
+      `*भुगतान विवरण*`,
+      `कुल मेंबरशिप शुल्क: ${totalFormatted}`,
+      `प्राप्त राशि: ${receivedFormatted}`,
+      `*बकाया राशि: ${balanceFormatted}*`,
+      ``,
+      `कृपया अपनी सुविधा के अनुसार जल्द से जल्द बकाया राशि का भुगतान करें।`,
+      ``,
+      `यदि आप पहले ही भुगतान कर चुके हैं, तो कृपया इस रिमाइंडर को अनदेखा करें या भुगतान की पुष्टि हमारे साथ साझा करें।`,
+      ``,
+      `किसी भी प्रश्न या सहायता के लिए कृपया ${resolvedGym} से संपर्क करें।`,
+      ``,
+      `आपके सहयोग और निरंतर समर्थन के लिए धन्यवाद।`,
+      ``,
+      `*सादर,*`,
+      `*${resolvedGym}*`,
+      `स्वस्थ रहें। फिट रहें!`
+    ].join('\n');
+  }
+
+  if (lang === 'mr') {
+    return [
+      `नमस्कार *${memberName}*,`,
+      ``,
+      `*${resolvedGym}* कडून शुभेच्छा!`,
+      ``,
+      `तुमच्या प्रलंबित मेंबरशिप शुल्काबाबत ही एक नम्र आठवण आहे.`,
+      ``,
+      `आमच्या नोंदींनुसार, खालील रक्कम सध्या बाकी आहे:`,
+      ``,
+      `*मेंबरशिप तपशील*`,
+      `मेंबर आयडी: #${memberId}`,
+      `सदस्याचे नाव: ${memberName}`,
+      `मेंबरशिप प्लॅन: ${planName}`,
+      `मेंबरशिप वैधता: ${validityStr}`,
+      ``,
+      `*पेमेंट तपशील*`,
+      `एकूण मेंबरशिप शुल्क: ${totalFormatted}`,
+      `मिळालेली रक्कम: ${receivedFormatted}`,
+      `*बाकी रक्कम: ${balanceFormatted}*`,
+      ``,
+      `कृपया तुमच्या सोयीनुसार लवकरात लवकर बाकी रक्कम भरावी ही विनंती.`,
+      ``,
+      `जर तुम्ही आधीच पेमेंट केले असेल, तर कृपया या आठवणीकडे दुर्लक्ष करा किंवा पेमेंटची पावती आमच्यासोबत शेअर करा.`,
+      ``,
+      `कोणत्याही प्रश्नांसाठी किंवा मदतीसाठी कृपया ${resolvedGym} शी संपर्क साधा.`,
+      ``,
+      `तुमच्या सहकार्याबद्दल आणि सततच्या पाठिंब्याबद्दल धन्यवाद.`,
+      ``,
+      `*आपला नम्र,*`,
+      `*${resolvedGym}*`,
+      `निरोगी राहा. फिट राहा!`
+    ].join('\n');
+  }
 
   return [
     `Hello *${memberName}*,`,
