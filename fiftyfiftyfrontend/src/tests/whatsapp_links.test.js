@@ -108,15 +108,16 @@ try {
     assert.equal(buildWhatsAppUrl('999', 'Invalid', true), null);
   });
 
-  test('openWhatsAppChat opens web.whatsapp.com in new tab with noopener,noreferrer on desktop', () => {
+  test('openWhatsAppChat opens web.whatsapp.com in new _blank tab and severs opener on desktop', () => {
     const openCalls = [];
     const assignCalls = [];
+    const mockTab = { opener: 'parent' };
     setMockGlobals({
       navigatorMock: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 0 },
       windowMock: {
         open: (...args) => {
           openCalls.push(args);
-          return {};
+          return mockTab;
         },
         location: {
           assign: (url) => assignCalls.push(url)
@@ -126,13 +127,15 @@ try {
 
     const result = openWhatsAppChat('9876543210', 'Due reminder');
     assert.equal(result.ok, true);
+    assert.equal(result.blocked, false);
     assert.equal(result.url, 'https://web.whatsapp.com/send?phone=919876543210&text=Due%20reminder');
     assert.equal(openCalls.length, 1);
-    assert.deepEqual(openCalls[0], [result.url, '_blank', 'noopener,noreferrer']);
+    assert.deepEqual(openCalls[0], [result.url, '_blank']);
+    assert.equal(mockTab.opener, null);
     assert.equal(assignCalls.length, 0);
   });
 
-  test('openWhatsAppChat & openWhatsAppReminder & openInquiryWhatsAppChat launch wa.me via location.assign on mobile', () => {
+  test('openWhatsAppChat & openWhatsAppReminder & openInquiryWhatsAppChat launch wa.me in new _blank tab on mobile without replacing current tab', () => {
     const openCalls = [];
     const assignCalls = [];
     setMockGlobals({
@@ -140,7 +143,7 @@ try {
       windowMock: {
         open: (...args) => {
           openCalls.push(args);
-          return {};
+          return { opener: 'parent' };
         },
         location: {
           assign: (url) => assignCalls.push(url)
@@ -160,8 +163,8 @@ try {
     assert.equal(inqRes.ok, true);
     assert.ok(inqRes.url.startsWith('https://wa.me/919876543210?text='));
 
-    assert.equal(openCalls.length, 0, 'Mobile should never call popup-blockable window.open');
-    assert.equal(assignCalls.length, 3);
+    assert.equal(openCalls.length, 3, 'Mobile opens WhatsApp in new _blank tab');
+    assert.equal(assignCalls.length, 0, 'Mobile should never replace the current tab via location.assign');
   });
 
   test('openWhatsAppChat rejects invalid phones without navigating', () => {

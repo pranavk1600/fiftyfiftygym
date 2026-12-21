@@ -4,7 +4,7 @@ import { Modal } from '../../../../shared/components/Modal/Modal';
 import { Button } from '../../../../shared/components/Button/Button';
 import { Badge } from '../../../../shared/components/Badge/Badge';
 import { apiClient } from '../../../../shared/services/apiClient';
-import { formatCurrency, formatExcelDate } from '../../../../shared/utils/formatters';
+import { formatCurrency, formatExcelDate, formatDisplayReceiptNumber } from '../../../../shared/utils/formatters';
 
 export const MemberProfileModal = ({
   isOpen,
@@ -90,7 +90,7 @@ export const MemberProfileModal = ({
               <span>View Receipt</span>
             </Button>
 
-            {onSendWhatsApp && (
+            {onSendWhatsApp && balance > 0 && (
               <Button
                 variant="secondary"
                 onClick={() => onSendWhatsApp(member)}
@@ -321,7 +321,7 @@ export const MemberProfileModal = ({
                       title="Click to view official receipt"
                     >
                       <FileText size={12} />
-                      <span>#{member.receiptNumber}</span>
+                      <span>{formatDisplayReceiptNumber(member.receiptNumber)}</span>
                     </button>
                   ) : (
                     <span className="profile-stat-value" style={{ color: 'var(--text-muted)' }}>
@@ -468,7 +468,7 @@ export const MemberProfileModal = ({
                               style={{ padding: '1px 7px', fontSize: '0.78rem', marginTop: 1 }}
                             >
                               <FileText size={11} />
-                              <span>#{sub.receiptNumber}</span>
+                              <span>{formatDisplayReceiptNumber(sub.receiptNumber)}</span>
                             </button>
                           ) : (
                             <span>—</span>

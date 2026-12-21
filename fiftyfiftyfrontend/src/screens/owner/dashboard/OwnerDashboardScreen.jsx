@@ -3,19 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   Users,
   CalendarCheck,
-  IndianRupee,
-  AlertTriangle,
   UserPlus,
-  Upload,
+  AlertTriangle,
   ArrowRight,
-  TrendingUp,
-  ShieldCheck,
-  CreditCard,
-  CheckCircle2,
-  Clock
+  CreditCard
 } from 'lucide-react';
 import { StatCard } from '../../../shared/components/StatCard/StatCard';
-import { formatCurrency } from '../../../shared/utils/formatters';
 import { apiClient } from '../../../shared/services/apiClient';
 import { useAuth } from '../../../context/AuthContext';
 
@@ -28,7 +21,7 @@ export const OwnerDashboardScreen = () => {
     activeMembers: 0,
     expiredMembers: 0,
     todayAttendance: 0,
-    monthlyCollections: 0,
+    newMembersThisMonth: 0,
     expiringSoonCount: 0
   });
 
@@ -86,40 +79,9 @@ export const OwnerDashboardScreen = () => {
             </span>
           </div>
           <p>
-            Real-time analytics, member throughput, and financial metrics for{' '}
+            Real-time analytics, member throughput, and operational metrics for{' '}
             <strong style={{ color: 'var(--text-primary)' }}>{user?.gymName || 'your gym'}</strong>
           </p>
-        </div>
-
-        {/* Quick Action Shortcuts */}
-        <div className="dashboard-header-actions">
-          <button
-            type="button"
-            onClick={() => navigate('/owner/members', { state: { openImport: true } })}
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
-          >
-            <Upload size={14} />
-            <span>Import CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/owner/attendance')}
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
-          >
-            <CalendarCheck size={14} />
-            <span>Mark Attendance</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/owner/members', { state: { openAdd: true } })}
-            className="btn btn-primary btn-sm"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
-          >
-            <UserPlus size={14} />
-            <span>Add Member</span>
-          </button>
         </div>
       </div>
 
@@ -147,10 +109,10 @@ export const OwnerDashboardScreen = () => {
               icon={CalendarCheck}
             />
             <StatCard
-              title="Monthly Collections"
-              value={formatCurrency(stats.monthlyCollections)}
-              subtitle="Collected this calendar month"
-              icon={IndianRupee}
+              title="New Members This Month"
+              value={stats.newMembersThisMonth}
+              subtitle="Registered this calendar month"
+              icon={UserPlus}
             />
             <StatCard
               title="Expiring Within 7 Days"

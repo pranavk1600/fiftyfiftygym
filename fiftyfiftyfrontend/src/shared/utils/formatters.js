@@ -41,3 +41,24 @@ export const formatDateTime = (dateString) => {
     minute: '2-digit'
   });
 };
+
+/**
+ * Formats a stored receipt number for consistent display across the UI, PDFs, emails, and WhatsApp.
+ * Strips leading '#' symbols, '5050-' gym prefixes, and import row disambiguation suffixes
+ * (e.g. '#5050-4391' -> '4391', '5050-3088-34' -> '3088') without altering stored DB records.
+ */
+export const formatDisplayReceiptNumber = (rawReceiptNumber) => {
+  if (rawReceiptNumber === null || rawReceiptNumber === undefined) return '';
+  let str = String(rawReceiptNumber).trim();
+  if (!str) return '';
+
+  str = str.replace(/^#+/, '').trim();
+  str = str.replace(/^(?:5050-)+/i, '').trim();
+
+  const disambigMatch = str.match(/^(\d+)-\d+$/);
+  if (disambigMatch) {
+    return disambigMatch[1];
+  }
+
+  return str;
+};

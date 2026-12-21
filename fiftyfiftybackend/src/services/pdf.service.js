@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { formatDisplayReceiptNumber } from '../utils/receiptHelper.js';
 
 /**
  * Generates a professional printable PDF Membership Receipt / Registration Acknowledgement.
@@ -20,11 +21,13 @@ export const generateMembershipReceiptPdf = ({
 }) => {
   return new Promise((resolve, reject) => {
     try {
+      const displayReceiptNumber = formatDisplayReceiptNumber(receipt.receiptNumber);
+
       const doc = new PDFDocument({
         size: 'A4',
         margin: 36,
         info: {
-          Title: `Membership Receipt - ${receipt.receiptNumber || 'REC'}`,
+          Title: `Membership Receipt - ${displayReceiptNumber || 'REC'}`,
           Author: gym.name || 'FiftyFifty Gym',
           Subject: 'Official Membership Receipt & Acknowledgement',
           Keywords: 'gym, membership, receipt, invoice, fitness'
@@ -107,7 +110,7 @@ export const generateMembershipReceiptPdf = ({
       doc.fillColor(primaryOrange)
         .fontSize(9)
         .font('Helvetica-Bold')
-        .text(`NO: ${receipt.receiptNumber || 'REC-PENDING'}`, rightColX, y + 28, { width: 166, align: 'right' });
+        .text(`NO: ${displayReceiptNumber || 'REC-PENDING'}`, rightColX, y + 28, { width: 166, align: 'right' });
 
       doc.fillColor(mutedGrey)
         .fontSize(8)

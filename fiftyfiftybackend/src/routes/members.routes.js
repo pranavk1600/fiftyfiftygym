@@ -12,6 +12,7 @@ import { generateMembershipReceiptPdf } from '../services/pdf.service.js';
 import { uploadReceiptPdf, generateReceiptSignedUrls } from '../services/storage.service.js';
 import { getFrontendUrl, getMemberFrontendUrl } from '../config/frontend.config.js';
 import { ROLES } from '../constants/roles.constant.js';
+import { formatDisplayReceiptNumber } from '../utils/receiptHelper.js';
 import {
   parseCsvText,
   mapCsvRowToMember,
@@ -25,7 +26,11 @@ import {
   getNextReceiptNumber,
   formatMemberResponse,
   computeEffectiveMemberStatus,
-  syncExpiredStatusesForGym
+  syncExpiredStatusesForGym,
+  normalizeIndianMobileNumber,
+  recalculateMemberPaymentSummary,
+  MEMBER_NUMERIC_ORDER_BY_SQL,
+  MEMBER_FALLBACK_ORDER_BY_SQL
 } from '../services/member.service.js';
 
 const router = Router();
@@ -114,7 +119,7 @@ router.get('/', async (req, res, next) => {
         queryText += ` AND (m.full_name ILIKE $${params.length} OR m.phone ILIKE $${params.length} OR m.id ILIKE $${params.length} OR m.email ILIKE $${params.length} OR m.custom_member_id ILIKE $${params.length} OR m.receipt_number ILIKE $${params.length} OR m.slug ILIKE $${params.length})`;
       }
 
-      queryText += ' ORDER BY m.created_at DESC';
+      queryText += ` ${MEMBER_NUMERIC_ORDER_BY_SQL}`;
 
       let result;
       try {
@@ -140,14 +145,20 @@ router.get('/', async (req, res, next) => {
           fbParams.push(`%${search.trim()}%`);
           fallbackQuery += ` AND (full_name ILIKE $${fbParams.length} OR phone ILIKE $${fbParams.length} OR id ILIKE $${fbParams.length} OR email ILIKE $${fbParams.length} OR slug ILIKE $${fbParams.length})`;
         }
-        fallbackQuery += ' ORDER BY created_at DESC';
+        fallbackQuery += ` ${MEMBER_FALLBACK_ORDER_BY_SQL}`;
         result = await db.query(fallbackQuery, fbParams);
       }
 
       let formattedMembers = result.rows.map(formatMemberResponse);
       if (status && status !== 'ALL') {
         const targetStatus = status.toLowerCase();
-        formattedMembers = formattedMembers.filter((m) => String(m.status).toLowerCase() === targetStatus);
+        formattedMembers = formattedMembers.filter((m) => {
+          const eff = String(m.status || '').toLowerCase();
+          if (targetStatus === 'active') {
+            return eff === 'active' || eff === 'expiring_soon';
+          }
+          return eff === targetStatus;
+        });
       }
       return ApiResponse.success(res, formattedMembers, 'Members retrieved from database');
     } catch (err) {
@@ -1079,17 +1090,66 @@ router.post('/:id/renew', async (req, res, next) => {
 
     const existing = memRes.rows[0];
 
-    // Optional contact updates if provided (preserving identity)
+    // Optional contact updates if provided (preserving identity and never overwriting with empty values)
     let updatedName = (name && String(name).trim()) ? String(name).trim() : existing.full_name;
-    let updatedPhone = (phone && String(phone).trim()) ? String(phone).trim() : existing.phone;
+    let updatedPhone = existing.phone;
+    if (phone !== undefined && phone !== null) {
+      const trimmedPhone = String(phone).trim();
+      if (trimmedPhone && trimmedPhone.toUpperCase() !== 'N/A' && !/^0+$/.test(trimmedPhone.replace(/\D/g, ''))) {
+        const phoneValidation = normalizeIndianMobileNumber(trimmedPhone);
+        if (!phoneValidation.valid) {
+          await client.query('ROLLBACK');
+          return ApiResponse.error(res, phoneValidation.error, 400);
+        }
+        const canonicalPhone = phoneValidation.phone10;
+        const dupPhoneRes = await client.query(
+          `SELECT id, custom_member_id AS "customMemberId", full_name AS "fullName"
+           FROM members
+           WHERE gym_id = $1 AND id != $2
+             AND (
+               REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g') = $3
+               OR REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g') = '91' || $3
+             )
+           LIMIT 1`,
+          [gymId, existing.id, canonicalPhone]
+        );
+        if (dupPhoneRes.rows.length > 0) {
+          const dup = dupPhoneRes.rows[0];
+          await client.query('ROLLBACK');
+          return res.status(409).json({
+            success: false,
+            errorType: 'DUPLICATE_PHONE',
+            message: `WhatsApp number is already registered to ${dup.fullName} (ID: #${dup.customMemberId || dup.id}).`
+          });
+        }
+        updatedPhone = canonicalPhone;
+      }
+    }
+
     let updatedEmail = existing.email;
-    if (email !== undefined) {
-      const trimmedEmail = String(email || '').trim().toLowerCase();
+    if (email !== undefined && email !== null) {
+      const trimmedEmail = String(email).trim().toLowerCase();
       if (trimmedEmail) {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(trimmedEmail)) {
           await client.query('ROLLBACK');
           return ApiResponse.error(res, 'Please provide a valid email address', 400);
+        }
+        const dupEmailRes = await client.query(
+          `SELECT id, custom_member_id AS "customMemberId", full_name AS "fullName"
+           FROM members
+           WHERE gym_id = $1 AND id != $2 AND LOWER(email) = $3
+           LIMIT 1`,
+          [gymId, existing.id, trimmedEmail]
+        );
+        if (dupEmailRes.rows.length > 0) {
+          const dup = dupEmailRes.rows[0];
+          await client.query('ROLLBACK');
+          return res.status(409).json({
+            success: false,
+            errorType: 'DUPLICATE_EMAIL',
+            message: `Email address is already registered to ${dup.fullName} (ID: #${dup.customMemberId || dup.id}).`
+          });
         }
         updatedEmail = trimmedEmail;
       }
@@ -1430,6 +1490,7 @@ router.post('/:id/renew', async (req, res, next) => {
       }
     }
 
+    const displayReceiptNo = formatDisplayReceiptNumber(receiptNumber);
     return ApiResponse.success(res, {
       ...updatedMember,
       gymName: existing.gymName,
@@ -1440,10 +1501,10 @@ router.post('/:id/renew', async (req, res, next) => {
       emailStatus,
       emailError
     }, updatedEmail && emailStatus === 'sent'
-      ? `Plan renewed for ${updatedMember.name}, receipt #${receiptNumber} generated, and confirmation email sent to ${updatedEmail}!`
-      : `Plan renewed for ${updatedMember.name} and receipt #${receiptNumber} generated!`);
+      ? `Plan renewed for ${updatedMember.name}, receipt ${displayReceiptNo} generated, and confirmation email sent to ${updatedEmail}!`
+      : `Plan renewed for ${updatedMember.name} and receipt ${displayReceiptNo} generated!`);
   } catch (error) {
-    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => { });
     next(error);
   } finally {
     if (client) client.release();
@@ -1618,7 +1679,7 @@ router.put('/:id', async (req, res, next) => {
             balance_amount = COALESCE($14, balance_amount),
             receipt_number = COALESCE($15, receipt_number),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $16
+        WHERE id = $16 ${gymId ? 'AND gym_id = $17' : ''}
         RETURNING 
           id, custom_member_id AS "customMemberId", gym_id AS "gymId", full_name AS name, phone, email, slug,
           current_plan_name AS plan, current_plan_id AS "planId",
@@ -1635,13 +1696,15 @@ router.put('/:id', async (req, res, next) => {
           invitation_status AS "invitationStatus",
           invitation_sent_at AS "invitationSentAt";
       `;
-      const result = await db.query(updateSql, [
+      const updateParams = [
         name, phone, email, plan || membershipType, status,
         customMemberId, paymentDate, joinDate, expiryDate,
         durationMonths, membershipType || plan,
         calcTotal, calcPaid, calcBalance, receiptNumber,
         id
-      ]);
+      ];
+      if (gymId) updateParams.push(gymId);
+      const result = await db.query(updateSql, updateParams);
 
       if (result.rows.length === 0) {
         return ApiResponse.error(res, 'Member not found', 404);
@@ -1727,7 +1790,7 @@ router.post('/bulk-delete', async (req, res, next) => {
       await client.query(
         'DELETE FROM password_reset_tokens WHERE user_id = ANY($1::text[])',
         [targetIds]
-      ).catch(() => {});
+      ).catch(() => { });
 
       // 3. Delete members
       const deleteRes = await client.query(
@@ -1746,7 +1809,7 @@ router.post('/bulk-delete', async (req, res, next) => {
         `Successfully deleted ${deleteRes.rowCount || deleteRes.rows.length} member(s).`
       );
     } catch (txErr) {
-      if (client) await client.query('ROLLBACK').catch(() => {});
+      if (client) await client.query('ROLLBACK').catch(() => { });
       throw txErr;
     }
   } catch (error) {
@@ -1755,6 +1818,205 @@ router.post('/bulk-delete', async (req, res, next) => {
     if (client) {
       client.release();
     }
+  }
+});
+
+// GET /api/members/:id/payment-reminder - Live recalculated balance & reminder payload
+router.get('/:id/payment-reminder', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const gymId = await resolveGymId(req);
+
+    if (!gymId) {
+      return ApiResponse.error(res, 'Gym context is required', 400);
+    }
+
+    const memberRes = await db.query(
+      `SELECT
+         m.id, m.custom_member_id AS "customMemberId", m.gym_id AS "gymId",
+         g.name AS "gymName",
+         m.full_name AS name, m.phone, m.email, m.slug,
+         m.current_plan_name AS plan, m.current_plan_id AS "planId",
+         TO_CHAR(m.payment_date, 'YYYY-MM-DD') AS "paymentDate",
+         TO_CHAR(m.join_date, 'YYYY-MM-DD') AS "joinDate",
+         TO_CHAR(m.first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
+         TO_CHAR(m.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+         m.duration_months AS "durationMonths",
+         m.membership_type AS "membershipType",
+         m.total_amount AS "totalAmount",
+         m.paid_amount AS "paidAmount",
+         m.balance_amount AS "balanceAmount",
+         m.receipt_number AS "receiptNumber",
+         m.status, m.total_visits AS visits,
+         m.invitation_status AS "invitationStatus",
+         m.invitation_sent_at AS "invitationSentAt",
+         m.created_at AS "memberCreatedAt",
+         m.updated_at AS "memberUpdatedAt"
+       FROM members m
+       LEFT JOIN gyms g ON g.id = m.gym_id
+       WHERE m.id = $1 AND m.gym_id = $2
+       LIMIT 1`,
+      [id, gymId]
+    );
+
+    if (memberRes.rows.length === 0) {
+      return ApiResponse.error(res, 'Member not found', 404);
+    }
+
+    const rawMember = memberRes.rows[0];
+
+    // Check latest subscription and any unlinked payments recorded after last member/subscription update
+    let latestSub = null;
+    try {
+      const subRes = await db.query(
+        `SELECT id, plan_name AS "planName", membership_type AS "membershipType", duration_months AS "durationMonths",
+                TO_CHAR(start_date, 'YYYY-MM-DD') AS "startDate",
+                TO_CHAR(end_date, 'YYYY-MM-DD') AS "endDate",
+                total_amount AS "totalAmount", amount_paid AS "amountPaid", balance_amount AS "balanceAmount",
+                created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM member_subscriptions
+         WHERE member_id = $1 AND gym_id = $2
+         ORDER BY start_date DESC, created_at DESC
+         LIMIT 1`,
+        [id, gymId]
+      );
+      if (subRes.rows.length > 0) latestSub = subRes.rows[0];
+    } catch (_e) { }
+
+    let extraPaid = 0;
+    try {
+      const baselineTs = [
+        rawMember.memberUpdatedAt ? new Date(rawMember.memberUpdatedAt).getTime() : 0,
+        rawMember.memberCreatedAt ? new Date(rawMember.memberCreatedAt).getTime() : 0,
+        latestSub?.updatedAt ? new Date(latestSub.updatedAt).getTime() : 0,
+        latestSub?.createdAt ? new Date(latestSub.createdAt).getTime() : 0
+      ].reduce((max, t) => (Number.isFinite(t) && t > max ? t : max), 0);
+
+      const extraRes = await db.query(
+        `SELECT COALESCE(SUM(p.amount), 0) AS "extraPaid"
+         FROM payments p
+         WHERE p.member_id = $1
+           AND p.gym_id = $2
+           AND LOWER(COALESCE(p.status, '')) = 'paid'
+           AND p.created_at > TO_TIMESTAMP($3 / 1000.0)
+           AND NOT EXISTS (
+             SELECT 1 FROM membership_receipts mr
+             WHERE mr.payment_id = p.id AND mr.membership_subscription_id IS NOT NULL
+           )`,
+        [id, gymId, baselineTs || 0]
+      );
+      extraPaid = parseFloat(extraRes.rows[0]?.extraPaid || 0) || 0;
+    } catch (_e) { }
+
+    const summary = recalculateMemberPaymentSummary(rawMember, latestSub, extraPaid);
+    const phoneInfo = normalizeIndianMobileNumber(rawMember.phone);
+    const formatted = formatMemberResponse({
+      ...rawMember,
+      totalAmount: summary.totalAmount,
+      paidAmount: summary.receivedAmount,
+      balanceAmount: summary.balanceDue
+    });
+
+    return ApiResponse.success(
+      res,
+      {
+        member: {
+          ...formatted,
+          gymName: rawMember.gymName || 'FiftyFifty Gym'
+        },
+        gymName: rawMember.gymName || 'FiftyFifty Gym',
+        hasValidWhatsApp: phoneInfo.valid,
+        normalizedPhone: phoneInfo.phone10,
+        ...summary
+      },
+      summary.hasPendingBalance
+        ? 'Pending payment balance verified from database'
+        : 'Member payment balance is already settled (₹0 pending)'
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/members/:id/whatsapp-number - Explicitly save/update member's WhatsApp number only
+router.patch('/:id/whatsapp-number', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const gymId = await resolveGymId(req);
+
+    if (!gymId) {
+      return ApiResponse.error(res, 'Gym context is required', 400);
+    }
+
+    const phoneValidation = normalizeIndianMobileNumber(req.body?.phone ?? req.body?.whatsappNumber);
+    if (!phoneValidation.valid) {
+      return ApiResponse.error(res, phoneValidation.error, 400);
+    }
+
+    const canonicalPhone = phoneValidation.phone10;
+
+    // Ensure member belongs to this gym before updating
+    const existingRes = await db.query(
+      'SELECT id, custom_member_id FROM members WHERE id = $1 AND gym_id = $2 LIMIT 1',
+      [id, gymId]
+    );
+    if (existingRes.rows.length === 0) {
+      return ApiResponse.error(res, 'Member not found', 404);
+    }
+
+    // Reject duplicate phone number belonging to another member in the same gym
+    const dupPhoneCheck = await db.query(
+      `SELECT id, custom_member_id AS "customMemberId", full_name AS "fullName", phone
+       FROM members
+       WHERE gym_id = $1
+         AND id != $2
+         AND (
+           REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g') = $3
+           OR REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g') = '91' || $3
+         )
+       LIMIT 1`,
+      [gymId, id, canonicalPhone]
+    );
+
+    if (dupPhoneCheck.rows.length > 0) {
+      const existing = dupPhoneCheck.rows[0];
+      return res.status(409).json({
+        success: false,
+        errorType: 'DUPLICATE_PHONE',
+        message: `This WhatsApp number is already assigned to ${existing.fullName} (ID: #${existing.customMemberId || existing.id}).`
+      });
+    }
+
+    const updateRes = await db.query(
+      `UPDATE members
+       SET phone = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2 AND gym_id = $3
+       RETURNING
+         id, custom_member_id AS "customMemberId", gym_id AS "gymId", full_name AS name, phone, email, slug,
+         current_plan_name AS plan, current_plan_id AS "planId",
+         TO_CHAR(payment_date, 'YYYY-MM-DD') AS "paymentDate",
+         TO_CHAR(join_date, 'YYYY-MM-DD') AS "joinDate",
+         TO_CHAR(first_join_date, 'YYYY-MM-DD') AS "firstJoinDate",
+         TO_CHAR(expiry_date, 'YYYY-MM-DD') AS "expiryDate",
+         duration_months AS "durationMonths",
+         membership_type AS "membershipType",
+         total_amount AS "totalAmount",
+         paid_amount AS "paidAmount",
+         balance_amount AS "balanceAmount",
+         receipt_number AS "receiptNumber",
+         status, total_visits AS visits,
+         invitation_status AS "invitationStatus",
+         invitation_sent_at AS "invitationSentAt"`,
+      [canonicalPhone, id, gymId]
+    );
+
+    return ApiResponse.success(
+      res,
+      formatMemberResponse(updateRes.rows[0]),
+      'WhatsApp number saved successfully'
+    );
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -1777,7 +2039,7 @@ router.delete('/:id', async (req, res, next) => {
     const memberName = checkRes.rows[0].name;
 
     // Delete password reset tokens first to prevent orphan tokens
-    await db.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [id]).catch(() => {});
+    await db.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [id]).catch(() => { });
 
     // Delete member record (cascades subscriptions, receipts; sets payments member_id null)
     const result = await db.query(

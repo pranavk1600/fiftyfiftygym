@@ -37,11 +37,30 @@ router.get('/', async (req, res, next) => {
 
     try {
       const result = await db.query(`
-        SELECT id, member_name AS "memberName", amount, mode, 
-               TO_CHAR(date, 'YYYY-MM-DD') AS date, status, plan_name AS plan, notes
-        FROM payments
-        WHERE gym_id = $1
-        ORDER BY date DESC, created_at DESC
+        SELECT p.id,
+               p.member_id AS "memberId",
+               COALESCE(
+                 NULLIF(TRIM(m.custom_member_id), ''),
+                 (
+                   SELECT NULLIF(TRIM(m2.custom_member_id), '')
+                   FROM members m2
+                   WHERE m2.gym_id = p.gym_id
+                     AND LOWER(TRIM(m2.full_name)) = LOWER(TRIM(p.member_name))
+                   ORDER BY m2.created_at DESC
+                   LIMIT 1
+                 )
+               ) AS "customMemberId",
+               p.member_name AS "memberName",
+               p.amount,
+               p.mode,
+               TO_CHAR(p.date, 'YYYY-MM-DD') AS date,
+               p.status,
+               p.plan_name AS plan,
+               p.notes
+        FROM payments p
+        LEFT JOIN members m ON p.member_id = m.id
+        WHERE p.gym_id = $1
+        ORDER BY p.date DESC, p.created_at DESC
       `, [gymId]);
 
       return ApiResponse.success(res, result.rows, 'Payments retrieved from database');
@@ -101,17 +120,24 @@ router.post('/', async (req, res, next) => {
         let resolvedMember = null;
         if (memberId) {
           const mRes = await db.query(
-            'SELECT id, full_name, email, phone, slug, join_date, expiry_date FROM members WHERE id = $1 LIMIT 1',
+            'SELECT id, custom_member_id, full_name, email, phone, slug, join_date, expiry_date FROM members WHERE id = $1 LIMIT 1',
             [memberId]
           );
           if (mRes.rows.length > 0) resolvedMember = mRes.rows[0];
         }
         if (!resolvedMember && memberName) {
           const mRes = await db.query(
-            'SELECT id, full_name, email, phone, slug, join_date, expiry_date FROM members WHERE gym_id = $1 AND LOWER(full_name) = LOWER($2) LIMIT 1',
+            'SELECT id, custom_member_id, full_name, email, phone, slug, join_date, expiry_date FROM members WHERE gym_id = $1 AND LOWER(full_name) = LOWER($2) LIMIT 1',
             [gymId, memberName.trim()]
           );
           if (mRes.rows.length > 0) resolvedMember = mRes.rows[0];
+        }
+
+        if (resolvedMember?.custom_member_id) {
+          createdPayment.customMemberId = resolvedMember.custom_member_id;
+        }
+        if (resolvedMember?.id) {
+          createdPayment.memberId = resolvedMember.id;
         }
 
         const effectiveMemberId = resolvedMember?.id || memberId || `MEM-${Date.now().toString().slice(-4)}`;

@@ -16,6 +16,7 @@
     "test:otp": "node src/tests/otp_flow.test.js",
     "test:import": "node src/tests/bulk_import.test.js",
     "test:delete": "node src/tests/member_delete.test.js",
+    "test:sort": "node src/tests/member_sorting.test.js",
     "test": "node src/tests/verify.test.js"
   },
   "keywords": [],

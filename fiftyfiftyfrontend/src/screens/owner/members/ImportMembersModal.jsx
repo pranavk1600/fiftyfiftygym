@@ -17,6 +17,7 @@ import { Modal } from '../../../shared/components/Modal/Modal';
 import { Button } from '../../../shared/components/Button/Button';
 import { apiClient } from '../../../shared/services/apiClient';
 import { useToast } from '../../../context/ToastContext';
+import { formatDisplayReceiptNumber } from '../../../shared/utils/formatters';
 
 const SAMPLE_CSV_CONTENT = `ID,NAME,Phone,Email,Payment,Start D,End D,Duration,M Type,Total Am,Received Am,Bal. Am,Rc N\r\n` +
   `101,Rahul Sharma,9876543210,rahul.sharma@example.com,2024-01-10,2024-01-10,2024-04-10,3 Months,General Fitness,6000,6000,0,REC-1001\r\n` +
@@ -568,7 +569,7 @@ export const ImportMembersModal = ({ isOpen, onClose, onSuccess }) => {
                               ₹{row.balanceAmount || 0}
                             </td>
                             <td style={{ padding: '6px 10px', fontFamily: 'monospace' }}>
-                              {row.receiptNumber || '—'}
+                              {formatDisplayReceiptNumber(row.receiptNumber) || '—'}
                             </td>
                           </tr>
                         ))}

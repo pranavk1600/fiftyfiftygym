@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Dumbbell, FileText, Download, ExternalLink, Receipt, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { Badge } from '../../../shared/components/Badge/Badge';
-import { formatDate } from '../../../shared/utils/formatters';
+import { formatDate, formatDisplayReceiptNumber } from '../../../shared/utils/formatters';
 import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
 import { downloadReceiptPdf, previewReceiptPdf } from '../../../shared/utils/receiptDownload';
@@ -232,7 +232,7 @@ export const MemberDashboardScreen = () => {
                 {receipts.map((rcp) => (
                   <tr key={rcp.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <td style={{ padding: '14px 12px', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
-                      {rcp.receiptNumber}
+                      {formatDisplayReceiptNumber(rcp.receiptNumber)}
                     </td>
                     <td style={{ padding: '14px 12px', color: 'var(--brand-primary)', fontWeight: 500 }}>
                       {rcp.planName}

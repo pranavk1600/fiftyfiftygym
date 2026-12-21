@@ -4,6 +4,7 @@ import { Modal } from '../../../../shared/components/Modal/Modal';
 import { Button } from '../../../../shared/components/Button/Button';
 import { formatDate } from '../../../../shared/utils/formatters';
 import { downloadReceiptPdf, previewReceiptPdf } from '../../../../shared/utils/receiptDownload';
+import { formatDisplayReceiptNumber } from '../../../../shared/utils/formatters';
 
 export const ReceiptViewerModal = ({
   isOpen,
@@ -47,7 +48,7 @@ export const ReceiptViewerModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={selectedReceipt ? `Receipt: #${selectedReceipt.receiptNumber}` : 'Membership Receipt'}
+      title={selectedReceipt ? `Receipt: ${formatDisplayReceiptNumber(selectedReceipt.receiptNumber)}` : 'Membership Receipt'}
       maxWidth={680}
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 10, flexWrap: 'wrap' }}>
@@ -154,7 +155,7 @@ export const ReceiptViewerModal = ({
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    #{rcp.receiptNumber} ({rcp.paymentStatus === 'PAID' ? 'PAID' : 'PENDING'})
+                    {formatDisplayReceiptNumber(rcp.receiptNumber)} ({rcp.paymentStatus === 'PAID' ? 'PAID' : 'PENDING'})
                   </button>
                 );
               })}
@@ -187,7 +188,7 @@ export const ReceiptViewerModal = ({
                     {selectedReceipt.receiptType === 'PAYMENT_RECEIPT' ? 'Official Payment Receipt' : 'Registration Acknowledgement'}
                   </span>
                   <h3 style={{ fontSize: '1.25rem', color: 'var(--text-primary)', marginTop: 2, fontWeight: 700 }}>
-                    #{selectedReceipt.receiptNumber}
+                    {formatDisplayReceiptNumber(selectedReceipt.receiptNumber)}
                   </h3>
                 </div>
                 <div>

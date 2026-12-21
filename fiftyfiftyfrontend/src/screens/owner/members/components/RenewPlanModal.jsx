@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { RotateCcw, RefreshCw, User, Calendar, CreditCard, AlertTriangle, Lock } from 'lucide-react';
+import { RotateCcw, RefreshCw, Calendar, CreditCard, AlertTriangle, Lock, Phone, Mail, MessageCircle } from 'lucide-react';
 import { Modal } from '../../../../shared/components/Modal/Modal';
 import { Button } from '../../../../shared/components/Button/Button';
 import { Badge } from '../../../../shared/components/Badge/Badge';
 import { PlanSelectDropdown } from './PlanSelectDropdown';
 import { formatCurrency, formatExcelDate } from '../../../../shared/utils/formatters';
+import { validateIndianWhatsAppPhone, validateEmailAddress } from '../../../../shared/utils/whatsappReminder';
 
 export const RenewPlanModal = ({
   isOpen,
@@ -56,8 +57,10 @@ export const RenewPlanModal = ({
     balanceAmount: 0,
     mode: 'UPI',
     notes: '',
-    sendEmail: true,
-    openWhatsApp: true
+    phone: '',
+    email: '',
+    sendEmail: false,
+    openWhatsApp: false
   });
 
   const [errors, setErrors] = useState({});
@@ -80,6 +83,11 @@ export const RenewPlanModal = ({
     const price = matchedPlan?.price ? parseFloat(matchedPlan.price) : parseFloat(member.totalAmount || 1200);
     const planName = matchedPlan?.name || member.plan || member.membershipType || '';
 
+    const phoneCheck = validateIndianWhatsAppPhone(member.phone);
+    const emailCheck = validateEmailAddress(member.email);
+    const existingPhone = phoneCheck.valid ? phoneCheck.phone10 : '';
+    const existingEmail = emailCheck.valid ? emailCheck.email : (String(member.email || '').trim());
+
     setForm({
       plan: planName,
       membershipType: planName || 'Gym + cardio',
@@ -92,8 +100,10 @@ export const RenewPlanModal = ({
       balanceAmount: 0,
       mode: 'UPI',
       notes: '',
-      sendEmail: Boolean(member.email),
-      openWhatsApp: Boolean(member.phone)
+      phone: existingPhone,
+      email: existingEmail,
+      sendEmail: emailCheck.valid,
+      openWhatsApp: phoneCheck.valid
     });
     setErrors({});
   }, [isOpen, member, plans]);
@@ -164,6 +174,27 @@ export const RenewPlanModal = ({
     if (isNaN(total) || total < 0) newErrors.totalAmount = 'Total fee must be ₹0 or greater';
     if (isNaN(paid) || paid < 0) newErrors.paidAmount = 'Received amount must be ₹0 or greater';
     else if (paid > total) newErrors.paidAmount = 'Received amount cannot exceed total fee';
+
+    const trimmedPhone = String(form.phone || '').trim();
+    if (trimmedPhone || form.openWhatsApp) {
+      const phoneCheck = validateIndianWhatsAppPhone(trimmedPhone);
+      if (!phoneCheck.valid) {
+        newErrors.phone = trimmedPhone
+          ? phoneCheck.error
+          : 'Enter a valid 10-digit WhatsApp number (+91 supported) to send renewal summary.';
+      }
+    }
+
+    const trimmedEmail = String(form.email || '').trim();
+    if (trimmedEmail || form.sendEmail) {
+      const emailCheck = validateEmailAddress(trimmedEmail);
+      if (!emailCheck.valid) {
+        newErrors.email = trimmedEmail
+          ? emailCheck.error
+          : 'Enter a valid email address to send the payment receipt PDF.';
+      }
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -171,6 +202,12 @@ export const RenewPlanModal = ({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!validate()) return;
+
+    const trimmedPhone = String(form.phone || '').trim();
+    const phoneCheck = trimmedPhone ? validateIndianWhatsAppPhone(trimmedPhone) : null;
+    const trimmedEmail = String(form.email || '').trim();
+    const emailCheck = trimmedEmail ? validateEmailAddress(trimmedEmail) : null;
+
     onSubmit(member.id, {
       plan: form.plan,
       membershipType: form.membershipType,
@@ -183,6 +220,8 @@ export const RenewPlanModal = ({
       balanceAmount: parseFloat(form.balanceAmount) || 0,
       mode: form.mode,
       notes: form.notes,
+      phone: phoneCheck?.valid ? phoneCheck.phone10 : undefined,
+      email: emailCheck?.valid ? emailCheck.email : undefined,
       sendEmail: form.sendEmail,
       openWhatsApp: form.openWhatsApp
     });
@@ -265,7 +304,8 @@ export const RenewPlanModal = ({
                   <span className="badge-excel-id">ID: #{member.customMemberId || member.id}</span>
                 </div>
                 <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {member.phone}{member.email ? ` • ${member.email}` : ''}
+                  {validateIndianWhatsAppPhone(member.phone).valid ? `+91 ${validateIndianWhatsAppPhone(member.phone).phone10}` : 'No WhatsApp saved'}
+                  {member.email ? ` • ${member.email}` : ' • No email saved'}
                 </div>
               </div>
             </div>
@@ -506,7 +546,7 @@ export const RenewPlanModal = ({
             </div>
           </div>
 
-          <div className="input-group" style={{ marginBottom: 12 }}>
+          <div className="input-group" style={{ marginBottom: 0 }}>
             <label className="input-label" htmlFor="renew-notes">Notes (Optional)</label>
             <input
               id="renew-notes"
@@ -518,32 +558,146 @@ export const RenewPlanModal = ({
               disabled={isSubmitting}
             />
           </div>
+        </div>
 
-          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', fontSize: '0.84rem', color: 'var(--text-secondary)', paddingTop: 4 }}>
-            {member.email && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={form.sendEmail}
-                  onChange={(e) => setForm({ ...form, sendEmail: e.target.checked })}
-                  disabled={isSubmitting}
-                  style={{ accentColor: 'var(--brand-primary)' }}
-                />
-                <span>Send renewal email & PDF receipt to <strong>{member.email}</strong></span>
+        {/* Section 3: Member Contact Details & Notifications */}
+        <div className="modal-form-card">
+          <div className="modal-card-header">
+            <Phone size={16} className="modal-card-icon" />
+            <span>MEMBER CONTACT DETAILS</span>
+          </div>
+
+          <p style={{ margin: '0 0 12px 0', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            Saved details are pre-filled automatically. Add or update them here for this renewal without creating duplicate members.
+          </p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, marginBottom: 14 }}>
+            <div className="input-group">
+              <label className="input-label" htmlFor="renew-phone">
+                WhatsApp Number {form.openWhatsApp && <span className="label-required">*</span>}
               </label>
-            )}
-            {member.phone && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
+              <div style={{ position: 'relative' }}>
                 <input
-                  type="checkbox"
-                  checked={form.openWhatsApp}
-                  onChange={(e) => setForm({ ...form, openWhatsApp: e.target.checked })}
+                  id="renew-phone"
+                  type="tel"
+                  inputMode="tel"
+                  className={`input-control ${errors.phone ? 'input-error is-invalid' : ''}`}
+                  placeholder="e.g. 9876543210 or +91 9876543210"
+                  value={form.phone}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, phone: e.target.value }));
+                    if (errors.phone) setErrors((prev) => ({ ...prev, phone: '' }));
+                  }}
                   disabled={isSubmitting}
-                  style={{ accentColor: 'var(--brand-primary)' }}
+                  style={{ height: '42px', paddingLeft: 34 }}
                 />
-                <span>Open WhatsApp renewal summary</span>
+                <Phone
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 11,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: '#16A34A',
+                    pointerEvents: 'none'
+                  }}
+                />
+              </div>
+              {errors.phone && <span className="form-error-text">{errors.phone}</span>}
+            </div>
+
+            <div className="input-group">
+              <label className="input-label" htmlFor="renew-email">
+                Email Address {form.sendEmail && <span className="label-required">*</span>}
               </label>
-            )}
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="renew-email"
+                  type="email"
+                  className={`input-control ${errors.email ? 'input-error is-invalid' : ''}`}
+                  placeholder="member@example.com"
+                  value={form.email}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, email: e.target.value }));
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
+                  }}
+                  disabled={isSubmitting}
+                  style={{ height: '42px', paddingLeft: 34 }}
+                />
+                <Mail
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 11,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--brand-primary)',
+                    pointerEvents: 'none'
+                  }}
+                />
+              </div>
+              {errors.email && <span className="form-error-text">{errors.email}</span>}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 9,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--bg-surface-elevated, #F8FAFC)',
+              border: '1px solid var(--border-subtle, #E2E8F0)',
+              fontSize: '0.84rem',
+              color: 'var(--text-primary)'
+            }}
+          >
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={form.openWhatsApp}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setForm((prev) => ({ ...prev, openWhatsApp: checked }));
+                  if (!checked && errors.phone) setErrors((prev) => ({ ...prev, phone: '' }));
+                }}
+                disabled={isSubmitting}
+                style={{ accentColor: '#16A34A', width: 15, height: 15 }}
+              />
+              <MessageCircle size={14} color="#16A34A" />
+              <span>
+                <strong>Send Renewal Summary on WhatsApp</strong>
+                {validateIndianWhatsAppPhone(form.phone).valid ? (
+                  <span style={{ color: 'var(--text-secondary)', marginLeft: 5 }}>
+                    (+91 {validateIndianWhatsAppPhone(form.phone).phone10})
+                  </span>
+                ) : null}
+              </span>
+            </label>
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={form.sendEmail}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setForm((prev) => ({ ...prev, sendEmail: checked }));
+                  if (!checked && errors.email) setErrors((prev) => ({ ...prev, email: '' }));
+                }}
+                disabled={isSubmitting}
+                style={{ accentColor: 'var(--brand-primary)', width: 15, height: 15 }}
+              />
+              <Mail size={14} color="var(--brand-primary)" />
+              <span>
+                <strong>Send Payment Receipt to Email</strong>
+                {validateEmailAddress(form.email).valid ? (
+                  <span style={{ color: 'var(--text-secondary)', marginLeft: 5 }}>
+                    ({validateEmailAddress(form.email).email})
+                  </span>
+                ) : null}
+              </span>
+            </label>
           </div>
         </div>
       </form>

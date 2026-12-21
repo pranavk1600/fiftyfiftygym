@@ -1,4 +1,5 @@
 import { getTabAuthToken, getTabId } from './tabSession';
+import { formatDisplayReceiptNumber } from './formatters';
 
 /**
  * Helper utilities for downloading and previewing official PDF receipts.
@@ -59,7 +60,7 @@ export const downloadReceiptPdf = async (receipt) => {
 
   const a = document.createElement('a');
   a.href = blobUrl;
-  a.download = `${receipt.receiptNumber || 'receipt'}.pdf`;
+  a.download = `${formatDisplayReceiptNumber(receipt.receiptNumber) || 'receipt'}.pdf`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
