@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "test:otp": "node src/tests/otp_frontend.test.js",
+    "test:sort": "node src/tests/member_sort.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

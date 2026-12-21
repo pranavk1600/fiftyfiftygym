@@ -1,11 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { Receipt, Plus, Printer, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Receipt, Plus, Printer, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../../shared/components/Button/Button';
 import { Table } from '../../../shared/components/Table/Table';
 import { Badge } from '../../../shared/components/Badge/Badge';
 import { Modal } from '../../../shared/components/Modal/Modal';
 import { Input } from '../../../shared/components/Input/Input';
-import { formatCurrency, formatDate } from '../../../shared/utils/formatters';
+import { formatCurrency, formatDate, formatDisplayReceiptNumber } from '../../../shared/utils/formatters';
+import {
+  COLLECTION_MONTH_OPTIONS,
+  COLLECTION_YEAR_OPTIONS,
+  calculateMonthlyCollections,
+  calculateTodayCollections,
+  calculateYearlyCollections,
+  filterPaymentsByMonthYear,
+  getDisplayMemberId
+} from '../../../shared/utils/paymentCollections';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
@@ -19,6 +28,13 @@ export const PaymentManagementScreen = () => {
   const [modeFilter, setModeFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 25;
+
+  const todayStr = new Date().toLocaleDateString('en-CA');
+  const [selectedMonth, setSelectedMonth] = useState(() => todayStr.substring(5, 7));
+  const [selectedMonthYear, setSelectedMonthYear] = useState(() => todayStr.substring(0, 4));
+  const [selectedYearlyYear, setSelectedYearlyYear] = useState(() => todayStr.substring(0, 4));
 
   const [paymentForm, setPaymentForm] = useState({
     memberName: '',
@@ -95,7 +111,18 @@ export const PaymentManagementScreen = () => {
   };
 
   const columns = [
-    { header: 'Receipt No.', key: 'id' },
+    {
+      header: 'Member ID',
+      key: 'customMemberId',
+      render: (p) => {
+        const displayId = getDisplayMemberId(p);
+        return (
+          <span style={{ fontWeight: 600, color: displayId === '—' ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+            {displayId}
+          </span>
+        );
+      }
+    },
     {
       header: 'Member',
       key: 'memberName',
@@ -145,28 +172,60 @@ export const PaymentManagementScreen = () => {
     }
   ];
 
-  const filteredPayments = payments.filter((p) => {
-    const matchesSearch =
-      p.memberName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.id.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesMode = modeFilter === 'ALL' || p.mode === modeFilter;
-    return matchesSearch && matchesMode;
-  });
+  const periodPayments = useMemo(
+    () => filterPaymentsByMonthYear(payments, selectedMonth, selectedMonthYear),
+    [payments, selectedMonth, selectedMonthYear]
+  );
 
-  const todayStr = new Date().toLocaleDateString('en-CA');
-  const currentMonthStr = todayStr.substring(0, 7);
+  const filteredPayments = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return periodPayments.filter((p) => {
+      const matchesSearch =
+        !term ||
+        String(p.memberName || '').toLowerCase().includes(term) ||
+        String(getDisplayMemberId(p) || '').toLowerCase().includes(term) ||
+        String(p.id || '').toLowerCase().includes(term) ||
+        formatDisplayReceiptNumber(p.id).toLowerCase().includes(term);
+      const matchesMode = modeFilter === 'ALL' || p.mode === modeFilter;
+      return matchesSearch && matchesMode;
+    });
+  }, [periodPayments, searchTerm, modeFilter]);
 
-  const todayCollections = payments
-    .filter((p) => p.date === todayStr && p.status === 'paid')
-    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const totalPages = Math.max(1, Math.ceil(filteredPayments.length / PAGE_SIZE));
 
-  const monthCollections = payments
-    .filter((p) => p.date && p.date.startsWith(currentMonthStr) && p.status === 'paid')
-    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  // Reset pagination to page 1 when month, year, search, or mode filter changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedMonth, selectedMonthYear, searchTerm, modeFilter]);
 
-  const pendingDues = payments
-    .filter((p) => p.status === 'partial' || p.status === 'pending')
-    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const paginatedPayments = useMemo(() => {
+    const startIdx = (currentPage - 1) * PAGE_SIZE;
+    return filteredPayments.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [filteredPayments, currentPage]);
+
+  const selectedMonthLabel =
+    COLLECTION_MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.label || selectedMonth;
+
+  const todayCollections = useMemo(
+    () => calculateTodayCollections(payments, todayStr),
+    [payments, todayStr]
+  );
+
+  const monthCollections = useMemo(
+    () => calculateMonthlyCollections(payments, selectedMonth, selectedMonthYear),
+    [payments, selectedMonth, selectedMonthYear]
+  );
+
+  const yearlyCollections = useMemo(
+    () => calculateYearlyCollections(payments, selectedYearlyYear),
+    [payments, selectedYearlyYear]
+  );
 
   return (
     <div className="animate-fade-in">
@@ -185,16 +244,19 @@ export const PaymentManagementScreen = () => {
       </div>
 
       {/* Summary Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 20, marginBottom: 28 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 20, marginBottom: 28 }}>
         <div style={{
           background: 'var(--bg-surface)',
           padding: 24,
           borderRadius: 'var(--radius-lg)',
           border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-sm)'
+          boxShadow: 'var(--shadow-sm)',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between'
         }}>
-          <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Today's Collections</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
+          <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 500 }}>Today's Collections</div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: 8 }}>
             {formatCurrency(todayCollections)}
           </div>
         </div>
@@ -204,10 +266,61 @@ export const PaymentManagementScreen = () => {
           padding: 24,
           borderRadius: 'var(--radius-lg)',
           border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-sm)'
+          boxShadow: 'var(--shadow-sm)',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between'
         }}>
-          <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>This Month's Collections</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--brand-accent)', marginTop: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 500 }}>Monthly Collections</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <select
+                className="input-control"
+                aria-label="Select month for Monthly Collections"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                style={{
+                  width: 'auto',
+                  minWidth: '100px',
+                  height: '30px',
+                  padding: '2px 8px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  borderRadius: 'var(--radius-md, 8px)'
+                }}
+              >
+                {COLLECTION_MONTH_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input-control"
+                aria-label="Select year for Monthly Collections"
+                value={selectedMonthYear}
+                onChange={(e) => setSelectedMonthYear(e.target.value)}
+                style={{
+                  width: 'auto',
+                  minWidth: '72px',
+                  height: '30px',
+                  padding: '2px 8px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  borderRadius: 'var(--radius-md, 8px)'
+                }}
+              >
+                {COLLECTION_YEAR_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--brand-accent)', marginTop: 8 }}>
             {formatCurrency(monthCollections)}
           </div>
         </div>
@@ -217,11 +330,38 @@ export const PaymentManagementScreen = () => {
           padding: 24,
           borderRadius: 'var(--radius-lg)',
           border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-sm)'
+          boxShadow: 'var(--shadow-sm)',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between'
         }}>
-          <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Pending Dues Balance</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-warning)', marginTop: 4 }}>
-            {formatCurrency(pendingDues)}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 500 }}>Yearly Collections</span>
+            <select
+              className="input-control"
+              aria-label="Select year for Yearly Collections"
+              value={selectedYearlyYear}
+              onChange={(e) => setSelectedYearlyYear(e.target.value)}
+              style={{
+                width: 'auto',
+                minWidth: '76px',
+                height: '30px',
+                padding: '2px 8px',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                borderRadius: 'var(--radius-md, 8px)'
+              }}
+            >
+              {COLLECTION_YEAR_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--brand-accent)', marginTop: 8 }}>
+            {formatCurrency(yearlyCollections)}
           </div>
         </div>
       </div>
@@ -242,7 +382,7 @@ export const PaymentManagementScreen = () => {
           <input
             type="text"
             className="input-control"
-            placeholder="Search payments by member name or receipt number..."
+            placeholder="Search payments by member name, member ID, or receipt number..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -267,15 +407,59 @@ export const PaymentManagementScreen = () => {
 
       <Table
         columns={columns}
-        data={filteredPayments}
+        data={paginatedPayments}
         emptyMessage={
           loading
             ? 'Loading payment records...'
             : payments.length === 0
               ? "No payment records available. Click 'Record New Payment' to issue a receipt."
-              : 'No payment records match your search or mode filter.'
+              : periodPayments.length === 0
+                ? `No payment records found for ${selectedMonthLabel} ${selectedMonthYear}.`
+                : `No payment records found for ${selectedMonthLabel} ${selectedMonthYear} matching your search or mode filter.`
         }
       />
+
+      {filteredPayments.length > PAGE_SIZE && (
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+          marginTop: 16,
+          padding: '12px 16px',
+          background: 'var(--bg-surface)',
+          borderRadius: 'var(--radius-lg)',
+          border: '1px solid var(--border-subtle)'
+        }}>
+          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+            Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredPayments.length)} of {filteredPayments.length} payments ({selectedMonthLabel} {selectedMonthYear})
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft size={15} />
+              <span>Prev</span>
+            </Button>
+            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', padding: '0 6px' }}>
+              Page {currentPage} of {totalPages}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            >
+              <span>Next</span>
+              <ChevronRight size={15} />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Record Payment Modal */}
       <Modal
@@ -388,7 +572,9 @@ export const PaymentManagementScreen = () => {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, fontSize: '0.9rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Receipt Number:</span>
-              <strong style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>{selectedReceipt.id}</strong>
+              <strong style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>
+                {formatDisplayReceiptNumber(selectedReceipt.id)}
+              </strong>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, fontSize: '0.9rem' }}>

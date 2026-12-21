@@ -47,7 +47,7 @@ export const Table = ({ columns = [], data = [], keyExtractor, emptyMessage = 'N
                         ...(col.align ? { textAlign: col.align } : {})
                       }}
                     >
-                      {col.render ? col.render(row) : row[col.key]}
+                      {col.render ? col.render(row, rowIdx) : row[col.key]}
                     </td>
                   ))}
                 </tr>

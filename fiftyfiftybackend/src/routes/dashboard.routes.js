@@ -31,7 +31,7 @@ const getDashboardData = async (req, res, next) => {
       activeMembers: 0,
       expiredMembers: 0,
       todayAttendance: 0,
-      monthlyCollections: 0,
+      newMembersThisMonth: 0,
       expiringSoonCount: 0
     };
 
@@ -65,14 +65,14 @@ const getDashboardData = async (req, res, next) => {
     try {
       await syncExpiredStatusesForGym(gymId);
 
-      // 1. KPI Counts
+      // 1. KPI Counts (aligned with computeEffectiveMemberStatus: expiring_soon members are active until expiry_date < CURRENT_DATE)
       const statsRes = await db.query(`
         SELECT 
           (SELECT COUNT(*) FROM members WHERE gym_id = $1) AS total_members,
-          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND status = 'active') AS active_members,
-          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND status = 'expired') AS expired_members,
+          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND LOWER(COALESCE(status, 'active')) NOT IN ('expired', 'inactive', 'suspended') AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)) AS active_members,
+          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND (LOWER(COALESCE(status, 'active')) = 'expired' OR (LOWER(COALESCE(status, 'active')) NOT IN ('inactive', 'suspended') AND expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE))) AS expired_members,
           (SELECT COUNT(*) FROM attendance WHERE gym_id = $1 AND date = CURRENT_DATE) AS today_attendance,
-          (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE gym_id = $1 AND date >= DATE_TRUNC('month', CURRENT_DATE)) AS monthly_collections,
+          (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND created_at >= DATE_TRUNC('month', CURRENT_DATE) AND created_at < (DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month') AND LOWER(COALESCE(status, 'active')) NOT IN ('deleted', 'invalid') AND NULLIF(TRIM(full_name), '') IS NOT NULL) AS new_members_this_month,
           (SELECT COUNT(*) FROM members WHERE gym_id = $1 AND expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '7 days')) AS expiring_soon_count
       `, [gymId]);
 
@@ -120,7 +120,7 @@ const getDashboardData = async (req, res, next) => {
         activeMembers: parseInt(row.active_members || '0', 10),
         expiredMembers: parseInt(row.expired_members || '0', 10),
         todayAttendance: parseInt(row.today_attendance || '0', 10),
-        monthlyCollections: parseFloat(row.monthly_collections || '0'),
+        newMembersThisMonth: parseInt(row.new_members_this_month || '0', 10),
         expiringSoonCount: parseInt(row.expiring_soon_count || '0', 10)
       };
 

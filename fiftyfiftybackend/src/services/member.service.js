@@ -249,3 +249,150 @@ export const formatMemberResponse = (row) => {
     createdAt: row.createdAt || row.created_at || new Date().toISOString()
   };
 };
+
+/**
+ * PostgreSQL ORDER BY clause for queries aliased as `members m`.
+ * Sorts members strictly by numeric Member ID ascending (1, 2, 3, ..., 100, ..., 2116),
+ * falling back cleanly for prefixed or non-numeric IDs without raising cast errors.
+ */
+export const MEMBER_NUMERIC_ORDER_BY_SQL = `
+  ORDER BY
+    CASE
+      WHEN NULLIF(TRIM(m.custom_member_id), '') ~ '^[0-9]+$' THEN 0
+      WHEN NULLIF((REGEXP_MATCH(COALESCE(NULLIF(TRIM(m.custom_member_id), ''), m.id), '([0-9]+)$'))[1], '') IS NOT NULL THEN 1
+      ELSE 2
+    END ASC,
+    CASE
+      WHEN NULLIF(TRIM(m.custom_member_id), '') ~ '^[0-9]+$' THEN TRIM(m.custom_member_id)::numeric
+      ELSE NULLIF((REGEXP_MATCH(COALESCE(NULLIF(TRIM(m.custom_member_id), ''), m.id), '([0-9]+)$'))[1], '')::numeric
+    END ASC NULLS LAST,
+    LOWER(COALESCE(NULLIF(TRIM(m.custom_member_id), ''), m.id)) ASC,
+    m.created_at ASC,
+    m.id ASC
+`;
+
+/**
+ * PostgreSQL ORDER BY clause for unmigrated fallback queries without `custom_member_id`.
+ */
+export const MEMBER_FALLBACK_ORDER_BY_SQL = `
+  ORDER BY
+    CASE
+      WHEN TRIM(id) ~ '^[0-9]+$' THEN 0
+      WHEN NULLIF((REGEXP_MATCH(TRIM(id), '([0-9]+)$'))[1], '') IS NOT NULL THEN 1
+      ELSE 2
+    END ASC,
+    CASE
+      WHEN TRIM(id) ~ '^[0-9]+$' THEN TRIM(id)::numeric
+      ELSE NULLIF((REGEXP_MATCH(TRIM(id), '([0-9]+)$'))[1], '')::numeric
+    END ASC NULLS LAST,
+    LOWER(TRIM(id)) ASC,
+    created_at ASC,
+    id ASC
+`;
+
+const parseMemberSortKey = (member) => {
+  const customRaw = member?.customMemberId ?? member?.custom_member_id ?? '';
+  const idRaw = member?.id ?? '';
+  const customTrim = String(customRaw).trim();
+  const primary = customTrim || String(idRaw).trim();
+
+  if (/^\d+$/.test(customTrim)) {
+    return { bucket: 0, num: BigInt(customTrim), raw: primary };
+  }
+  const trailingMatch = primary.match(/(\d+)$/);
+  if (trailingMatch) {
+    return { bucket: 1, num: BigInt(trailingMatch[1]), raw: primary };
+  }
+  return { bucket: 2, num: null, raw: primary };
+};
+
+/**
+ * Validates and normalizes an Indian 10-digit mobile number (supporting +91 / 91 / leading 0).
+ * Rejects placeholders like 'N/A', '0000000000', or non-[6-9] starting numbers.
+ */
+export const normalizeIndianMobileNumber = (rawPhone) => {
+  if (rawPhone === null || rawPhone === undefined) {
+    return { valid: false, phone10: null, e164: null, error: 'WhatsApp number is required.' };
+  }
+  const rawStr = String(rawPhone).trim();
+  if (!rawStr || rawStr.toUpperCase() === 'N/A') {
+    return { valid: false, phone10: null, e164: null, error: 'WhatsApp number is required.' };
+  }
+
+  let digits = rawStr.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+
+  if (!/^[6-9]\d{9}$/.test(digits)) {
+    return {
+      valid: false,
+      phone10: null,
+      e164: null,
+      error: 'Enter a valid 10-digit Indian mobile number (starting with 6–9, with or without +91).'
+    };
+  }
+
+  return {
+    valid: true,
+    phone10: digits,
+    e164: `+91${digits}`,
+    waPhone: `91${digits}`,
+    error: ''
+  };
+};
+
+/**
+ * Recalculates a member's live Total Fee, Amount Received, and Pending Balance
+ * combining the member/subscription record and any unlinked extra paid payments.
+ */
+export const recalculateMemberPaymentSummary = (memberRow = {}, latestSub = null, extraPaidAmount = 0) => {
+  const totalAmountRaw = parseFloat(
+    memberRow.totalAmount ?? memberRow.total_amount ?? latestSub?.totalAmount ?? latestSub?.total_amount ?? 0
+  );
+  const basePaidRaw = parseFloat(
+    memberRow.paidAmount ?? memberRow.paid_amount ?? latestSub?.paidAmount ?? latestSub?.amount_paid ?? 0
+  );
+  const storedBalanceRaw = parseFloat(
+    memberRow.balanceAmount ?? memberRow.balance_amount ?? latestSub?.balanceAmount ?? latestSub?.balance_amount ?? 0
+  );
+
+  const totalAmount = Number.isFinite(totalAmountRaw) ? Math.max(0, Math.round(totalAmountRaw * 100) / 100) : 0;
+  const basePaid = Number.isFinite(basePaidRaw) ? Math.max(0, Math.round(basePaidRaw * 100) / 100) : 0;
+  const extraPaid = Math.max(0, Math.round((parseFloat(extraPaidAmount || 0) || 0) * 100) / 100);
+  const receivedAmount = Math.round((basePaid + extraPaid) * 100) / 100;
+
+  let balanceDue;
+  if (totalAmount > 0) {
+    balanceDue = Math.max(0, Math.round((totalAmount - receivedAmount) * 100) / 100);
+  } else {
+    const safeStoredBal = Number.isFinite(storedBalanceRaw) ? Math.max(0, storedBalanceRaw) : 0;
+    balanceDue = Math.max(0, Math.round((safeStoredBal - extraPaid) * 100) / 100);
+  }
+
+  return {
+    totalAmount,
+    paidAmount: receivedAmount,
+    receivedAmount,
+    balanceAmount: balanceDue,
+    balanceDue,
+    hasPendingBalance: balanceDue > 0
+  };
+};
+
+/**
+ * Comparator matching PostgreSQL numeric Member ID ascending order.
+ */
+export const compareMembersByIdAsc = (a, b) => {
+  const ka = parseMemberSortKey(a);
+  const kb = parseMemberSortKey(b);
+  if (ka.bucket !== kb.bucket) return ka.bucket - kb.bucket;
+  if (ka.num !== null && kb.num !== null && ka.num !== kb.num) {
+    return ka.num < kb.num ? -1 : 1;
+  }
+  const rawCmp = ka.raw.toLowerCase().localeCompare(kb.raw.toLowerCase());
+  if (rawCmp !== 0) return rawCmp;
+  return String(a?.id ?? '').localeCompare(String(b?.id ?? ''));
+};

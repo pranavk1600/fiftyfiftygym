@@ -2,14 +2,12 @@
    GYM OWNER DASHBOARD - PREMIUM SAAS ANALYTICS STYLES
    ========================================================================== */
 
-/* Top Greeting & Action Header */
+/* Top Greeting Header */
 .dashboard-header-container {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   margin-bottom: 24px;
-  flex-wrap: wrap;
-  gap: 16px;
 }
 
 .dashboard-title-group h1 {
@@ -23,13 +21,6 @@
 .dashboard-title-group p {
   color: var(--text-secondary);
   font-size: 0.925rem;
-}
-
-.dashboard-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
 }
 
 /* 4-Column KPI Cards Grid */
@@ -248,7 +239,6 @@
 @media (max-width: 640px) {
   .dashboard-header-container {
     margin-bottom: 18px;
-    gap: 12px;
   }
 
   .dashboard-title-group h1 {
@@ -257,20 +247,6 @@
 
   .dashboard-title-group p {
     font-size: 0.825rem;
-  }
-
-  .dashboard-header-actions {
-    width: 100%;
-    display: flex;
-    gap: 8px;
-  }
-
-  .dashboard-header-actions .btn {
-    flex: 1;
-    justify-content: center;
-    font-size: 0.825rem;
-    padding: 9px 10px;
-    white-space: nowrap;
   }
 
   .dashboard-panel {
@@ -295,13 +271,5 @@
 @media (max-width: 380px) {
   .dashboard-title-group h1 {
     font-size: 1.25rem;
-  }
-
-  .dashboard-header-actions {
-    flex-direction: column;
-  }
-
-  .dashboard-header-actions .btn {
-    width: 100%;
   }
 }

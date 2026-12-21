@@ -1,21 +1,160 @@
-import { formatCurrency, formatExcelDate } from './formatters';
+import { formatCurrency, formatDisplayReceiptNumber } from './formatters.js';
 
 /**
- * Normalizes a phone number for WhatsApp Web (defaults 10-digit numbers to India +91).
- * @param {string} phone
- * @returns {string|null}
+ * Validates a 10-digit Indian mobile number (supports optional +91, 91, or leading 0).
+ * Rejects empty values, 'N/A', repeated zeros ('0000000000'), and non-[6-9] prefixes.
  */
-export const normalizeWhatsAppPhone = (phone) => {
-  if (!phone) return null;
-  const digits = String(phone).replace(/\D/g, '');
-  if (digits.length < 10) return null;
-  return digits.length === 10 ? `91${digits}` : digits;
+export const validateIndianWhatsAppPhone = (rawPhone) => {
+  if (rawPhone === null || rawPhone === undefined) {
+    return { valid: false, phone10: null, waPhone: null, displayPhone: '', error: 'WhatsApp number is required.' };
+  }
+  const trimmed = String(rawPhone).trim();
+  if (!trimmed || trimmed.toUpperCase() === 'N/A') {
+    return { valid: false, phone10: null, waPhone: null, displayPhone: '', error: 'WhatsApp number is required.' };
+  }
+
+  let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+
+  if (!/^[6-9]\d{9}$/.test(digits)) {
+    return {
+      valid: false,
+      phone10: null,
+      waPhone: null,
+      displayPhone: '',
+      error: 'Enter a valid 10-digit Indian mobile number (starting with 6–9, with or without +91).'
+    };
+  }
+
+  return {
+    valid: true,
+    phone10: digits,
+    waPhone: `91${digits}`,
+    displayPhone: `+91 ${digits}`,
+    error: ''
+  };
 };
 
 /**
- * Computes days remaining until expiryDate (0 if expired/today, null if no expiryDate).
- * @param {object} member
- * @returns {number|null}
+ * Validates an email address format cleanly.
+ */
+export const validateEmailAddress = (rawEmail) => {
+  const trimmed = String(rawEmail ?? '').trim().toLowerCase();
+  if (!trimmed) {
+    return { valid: false, email: null, error: 'Email address is required.' };
+  }
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(trimmed)) {
+    return { valid: false, email: null, error: 'Enter a valid email address.' };
+  }
+  return { valid: true, email: trimmed, error: '' };
+};
+
+/**
+ * Builds the Membership Renewal confirmation WhatsApp message dynamically from DB/renewal response.
+ */
+export const buildRenewalWhatsAppMessage = (renewed, gymName = '5050 Fitness Club', payloadFallback = {}) => {
+  const resolvedGym = String(renewed?.gymName || gymName || '5050 Fitness Club').trim() || '5050 Fitness Club';
+  const memberName = String(renewed?.name || 'Member').trim();
+  const idNo = String(renewed?.customMemberId || renewed?.id || '—').trim();
+  const receiptNo = formatDisplayReceiptNumber(renewed?.receiptNumber || renewed?.receipt?.receiptNumber || idNo);
+  const planName = renewed?.plan || payloadFallback?.plan || renewed?.membershipType || 'Gym Membership';
+  const months = parseInt(renewed?.durationMonths || payloadFallback?.durationMonths || 1, 10) || 1;
+  const startDate = formatFullIndianDate(renewed?.joinDate || payloadFallback?.startDate);
+  const endDate = formatFullIndianDate(renewed?.expiryDate || payloadFallback?.expiryDate);
+  const totalFee = formatIndianRupeeAmount(renewed?.totalAmount ?? payloadFallback?.totalAmount ?? 0);
+  const receivedAmt = formatIndianRupeeAmount(renewed?.paidAmount ?? payloadFallback?.paidAmount ?? 0);
+  const balanceDue = formatIndianRupeeAmount(renewed?.balanceAmount ?? payloadFallback?.balanceAmount ?? 0);
+
+  let loginUrl = renewed?.loginUrl || '';
+  if (loginUrl) {
+    loginUrl = loginUrl.replace(/^https?:\/\/[^/]+/, 'https://leopardxgyms.vercel.app');
+  }
+
+  const lines = [
+    `🔄 *MEMBERSHIP RENEWED — ${resolvedGym.toUpperCase()}*`,
+    ``,
+    `Hello *${memberName}*,`,
+    `Greetings from *${resolvedGym}!*`,
+    `Your gym membership has been successfully renewed. Here are your updated membership and payment details:`,
+    ``,
+    `*Membership Details*`,
+    `Member ID: #${idNo}`,
+    `Receipt Number: ${receiptNo}`,
+    `Member Name: ${memberName}`,
+    `Membership Plan: ${planName} (${months} ${months === 1 ? 'Month' : 'Months'})`,
+    `Start Date: ${startDate}`,
+    `End Date: ${endDate}`,
+    ``,
+    `*Payment Details*`,
+    `Total Amount: ${totalFee}`,
+    `Received Amount: ${receivedAmt}`,
+    `Balance Due: ${balanceDue}`
+  ];
+
+  if (loginUrl) {
+    lines.push(``, `📲 *Member Login Portal:*`, `${loginUrl}`);
+  }
+
+  lines.push(``, `Thank you for staying with *${resolvedGym}*! Stay Fit. Stay Healthy! 💪`);
+  return lines.join('\n');
+};
+
+/**
+ * Normalizes a phone number for WhatsApp URLs (defaults valid 10-digit Indian numbers to 91...).
+ * Explicitly rejects placeholder/zero numbers such as '0000000000' or 'N/A'.
+ */
+export const normalizeWhatsAppPhone = (phone) => {
+  const indian = validateIndianWhatsAppPhone(phone);
+  if (indian.valid) return indian.waPhone;
+  if (!phone) return null;
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.length <= 10 || /^0+$/.test(digits)) return null;
+  return digits;
+};
+
+/**
+ * Formats an ISO YYYY-MM-DD (or date value) as DD-MM-YYYY without UTC/local off-by-one drift.
+ */
+export const formatFullIndianDate = (dateValue) => {
+  if (!dateValue) return '—';
+  const raw = String(dateValue).trim();
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+  }
+  const ddmmyyyyMatch = raw.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (ddmmyyyyMatch) return raw;
+
+  const date = new Date(raw);
+  if (isNaN(date.getTime())) return raw;
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = String(date.getFullYear());
+  return `${day}-${month}-${year}`;
+};
+
+/**
+ * Formats Indian Rupee currency cleanly (supports integer and fractional rupees).
+ */
+export const formatIndianRupeeAmount = (amount) => {
+  const num = Number(amount || 0);
+  if (!Number.isFinite(num)) return formatCurrency(0);
+  const rounded = Math.round(num * 100) / 100;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+    maximumFractionDigits: 2
+  }).format(rounded);
+};
+
+/**
+ * Computes days remaining until expiryDate (preserved for dashboard/filter badges).
  */
 export const getMemberDaysLeft = (member) => {
   if (!member?.expiryDate) return null;
@@ -31,9 +170,7 @@ export const getMemberDaysLeft = (member) => {
 };
 
 /**
- * Detects the most relevant reminder type for a member.
- * @param {object} member
- * @returns {{ type: string, label: string, isExpiringSoon: boolean, isExpired: boolean, hasBalanceDue: boolean, daysLeft: number|null }}
+ * Detects member expiry and payment balance state for filter chips & labels.
  */
 export const detectReminderContext = (member) => {
   const daysLeft = getMemberDaysLeft(member);
@@ -41,26 +178,20 @@ export const detectReminderContext = (member) => {
   const isExpired = statusNorm === 'expired' || (daysLeft !== null && daysLeft < 0);
   const isExpiringSoon = !isExpired && (statusNorm === 'expiring_soon' || (daysLeft !== null && daysLeft >= 0 && daysLeft <= 5));
   const balance = parseFloat(member?.balanceAmount || 0);
-  const hasBalanceDue = balance > 0;
+  const hasBalanceDue = Number.isFinite(balance) && balance > 0;
 
   let type = 'GENERAL';
-  let label = 'Membership Update';
+  let label = 'Paid';
 
-  if (isExpired && hasBalanceDue) {
-    type = 'COMBINED_EXPIRED_BALANCE';
-    label = 'Expired + Balance Due';
-  } else if (isExpiringSoon && hasBalanceDue) {
-    type = 'COMBINED_EXPIRING_BALANCE';
-    label = `Expiring (${daysLeft === 0 ? 'Today' : `${daysLeft}d`}) + Due`;
+  if (hasBalanceDue) {
+    type = 'PAYMENT_REMINDER';
+    label = `Due ${formatIndianRupeeAmount(balance)}`;
   } else if (isExpired) {
     type = 'EXPIRED';
     label = 'Plan Expired';
   } else if (isExpiringSoon) {
     type = 'EXPIRING_SOON';
     label = daysLeft === 0 ? 'Expires Today' : `Expires in ${daysLeft}d`;
-  } else if (hasBalanceDue) {
-    type = 'BALANCE_DUE';
-    label = `Due ${formatCurrency(balance)}`;
   }
 
   return {
@@ -74,143 +205,160 @@ export const detectReminderContext = (member) => {
 };
 
 /**
- * Builds a pre-filled WhatsApp message tailored to the member's status & dues.
+ * Builds the Professional Payment Reminder WhatsApp message strictly from dynamic member data.
+ * Returns null if Balance Due is ₹0 or less so reminders are never generated for paid members.
  */
-export const buildWhatsAppReminderMessage = (member, gymName = 'FiftyFifty Gym', overrideType = null) => {
-  const ctx = detectReminderContext(member);
-  const type = overrideType || ctx.type;
-  const resolvedGym = (gymName || 'FiftyFifty Gym').toUpperCase();
-  const memberName = member?.name || 'Member';
-  const idNo = member?.customMemberId || member?.id || '—';
-  const planName = member?.plan || member?.membershipType || 'Gym Membership';
-  const expiryStr = formatExcelDate(member?.expiryDate);
-  const total = formatCurrency(member?.totalAmount || 0);
-  const paid = formatCurrency(member?.paidAmount || 0);
-  const balance = formatCurrency(member?.balanceAmount || 0);
-  const receiptNo = member?.receiptNumber ? `#${member.receiptNumber}` : `#${idNo}`;
-
-  const daysText =
-    ctx.daysLeft === 0
-      ? '*today*'
-      : ctx.daysLeft === 1
-        ? 'in *1 day*'
-        : `in *${ctx.daysLeft ?? 5} days*`;
-
-  if (type === 'COMBINED_EXPIRED_BALANCE') {
-    return [
-      `⚠️ *MEMBERSHIP & PAYMENT REMINDER — ${resolvedGym}*`,
-      ``,
-      `Hello *${memberName}* (ID: #${idNo}),`,
-      `Your *${planName}* plan expired on *${expiryStr}* and you also have a pending fee balance.`,
-      ``,
-      `📋 *DETAILS:*`,
-      `• *Last Plan:* ${planName}`,
-      `• *Expired On:* ${expiryStr}`,
-      `• *Receipt #:* ${receiptNo}`,
-      `• *Total Fee:* ${total}`,
-      `• *Paid:* ${paid}`,
-      `• *Pending Balance:* *${balance}*`,
-      ``,
-      `Please visit the gym desk to clear your pending balance and renew your membership so you can continue your workouts uninterrupted! 💪`
-    ].join('\n');
+export const buildPaymentReminderMessage = (member, gymName = '5050 Fitness Club') => {
+  const balanceNum = parseFloat(member?.balanceAmount || 0);
+  if (!Number.isFinite(balanceNum) || balanceNum <= 0) {
+    return null;
   }
 
-  if (type === 'COMBINED_EXPIRING_BALANCE') {
-    return [
-      `⏳ *EXPIRY & BALANCE REMINDER — ${resolvedGym}*`,
-      ``,
-      `Hello *${memberName}* (ID: #${idNo}),`,
-      `Your *${planName}* membership is expiring ${daysText} (on *${expiryStr}*), and there is a pending fee balance on your account.`,
-      ``,
-      `📋 *SUMMARY:*`,
-      `• *Plan:* ${planName}`,
-      `• *Expiry Date:* ${expiryStr}`,
-      `• *Receipt #:* ${receiptNo}`,
-      `• *Pending Balance:* *${balance}* (out of ${total})`,
-      ``,
-      `Please clear your due amount and renew before *${expiryStr}* to keep your gym access active! 💪`
-    ].join('\n');
-  }
+  const resolvedGym = String(member?.gymName || gymName || '5050 Fitness Club').trim() || '5050 Fitness Club';
+  const memberName = String(member?.name || 'Member').trim();
+  const memberId = String(member?.customMemberId || member?.id || '—').trim();
+  const months = parseInt(member?.durationMonths || 1, 10) || 1;
+  const planName =
+    member?.plan ||
+    member?.membershipType ||
+    `${months} ${months === 1 ? 'Month' : 'Months'}`;
 
-  if (type === 'EXPIRING_SOON') {
-    return [
-      `⏳ *PLAN EXPIRY REMINDER — ${resolvedGym}*`,
-      ``,
-      `Hello *${memberName}* (ID: #${idNo}),`,
-      `Just a friendly reminder that your *${planName}* membership is expiring ${daysText} (on *${expiryStr}*).`,
-      ``,
-      `📋 *CURRENT PLAN:*`,
-      `• *Plan:* ${planName}`,
-      `• *Expiry Date:* ${expiryStr}`,
-      ``,
-      `Renew before *${expiryStr}* at the gym reception desk to continue your fitness routine without any break! 💪🔥`
-    ].join('\n');
-  }
+  const startDate = member?.joinDate ? formatFullIndianDate(member.joinDate) : null;
+  const endDate = member?.expiryDate ? formatFullIndianDate(member.expiryDate) : null;
+  const validityStr =
+    startDate && endDate
+      ? `${startDate} to ${endDate}`
+      : endDate
+        ? `Valid until ${endDate}`
+        : startDate
+          ? `From ${startDate}`
+          : 'As per active membership';
 
-  if (type === 'EXPIRED') {
-    return [
-      `🔄 *WE MISS YOU AT ${resolvedGym}!*`,
-      ``,
-      `Hello *${memberName}* (ID: #${idNo}),`,
-      `Your *${planName}* membership expired on *${expiryStr}*.`,
-      ``,
-      `📋 *PREVIOUS PLAN:*`,
-      `• *Plan:* ${planName}`,
-      `• *Expired On:* ${expiryStr}`,
-      ``,
-      `Come back and renew your plan at the gym desk today to get back on track with your fitness goals! 💪🔥`
-    ].join('\n');
-  }
+  const totalNum = parseFloat(member?.totalAmount || 0);
+  const receivedNum = parseFloat(member?.paidAmount ?? member?.receivedAmount ?? 0);
 
-  if (type === 'BALANCE_DUE') {
-    return [
-      `💳 *PAYMENT BALANCE REMINDER — ${resolvedGym}*`,
-      ``,
-      `Hello *${memberName}* (ID: #${idNo}),`,
-      `This is a gentle reminder regarding your pending membership fee balance at *${gymName}*.`,
-      ``,
-      `💰 *BILLING SUMMARY:*`,
-      `• *Plan:* ${planName}`,
-      `• *Receipt #:* ${receiptNo}`,
-      `• *Total Fee:* ${total}`,
-      `• *Amount Paid:* ${paid}`,
-      `• *Balance Due:* *${balance}*`,
-      ``,
-      `Kindly clear the remaining *${balance}* at your earliest convenience via UPI or Cash at the gym desk. Thank you! 🙏`
-    ].join('\n');
-  }
+  const totalFormatted = formatIndianRupeeAmount(Number.isFinite(totalNum) ? totalNum : balanceNum);
+  const receivedFormatted = formatIndianRupeeAmount(Number.isFinite(receivedNum) ? receivedNum : 0);
+  const balanceFormatted = formatIndianRupeeAmount(balanceNum);
 
   return [
-    `🏋️‍♂️ *${resolvedGym}*`,
+    `Hello *${memberName}*,`,
     ``,
-    `Hello *${memberName}* (ID: #${idNo}),`,
-    `Here are your current membership details:`,
-    `• *Plan:* ${planName}`,
-    `• *Valid Until:* ${expiryStr}`,
-    `• *Balance Due:* ${balance}`,
+    `Greetings from *${resolvedGym}!*`,
     ``,
-    `Let us know if you need any assistance at the gym desk! 💪`
+    `This is a gentle reminder regarding your pending membership payment.`,
+    ``,
+    `Our records indicate that the following amount is currently outstanding:`,
+    ``,
+    `*Membership Details*`,
+    `Member ID: #${memberId}`,
+    `Member Name: ${memberName}`,
+    `Membership Plan: ${planName}`,
+    `Membership Validity: ${validityStr}`,
+    ``,
+    `*Payment Details*`,
+    `Total Membership Fee: ${totalFormatted}`,
+    `Amount Received: ${receivedFormatted}`,
+    `*Pending Balance: ${balanceFormatted}*`,
+    ``,
+    `We kindly request you to clear the outstanding balance at your earliest convenience.`,
+    ``,
+    `If you have already made the payment, kindly ignore this reminder or share your payment confirmation with us.`,
+    ``,
+    `For any queries or assistance, please contact ${resolvedGym}.`,
+    ``,
+    `Thank you for your cooperation and continued support.`,
+    ``,
+    `*Regards,*`,
+    `*${resolvedGym}*`,
+    `Stay Fit. Stay Healthy!`
   ].join('\n');
 };
 
 /**
- * Builds the WhatsApp Web URL for a phone number and message text.
+ * Backward-compatible alias returning the professional payment reminder (or '' if balance <= 0).
  */
-export const buildWhatsAppWebUrl = (phone, message) => {
-  const cleanPhone = normalizeWhatsAppPhone(phone);
-  if (!cleanPhone) return null;
-  return `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message || '')}`;
+export const buildWhatsAppReminderMessage = (member, gymName = '5050 Fitness Club') => {
+  return buildPaymentReminderMessage(member, gymName) || '';
 };
 
 /**
- * Opens WhatsApp Web in a new tab with the pre-filled reminder message.
+ * Detects whether the current browser is running on a mobile or tablet device.
  */
-export const openWhatsAppReminder = (member, gymName = 'FiftyFifty Gym', overrideType = null) => {
-  const message = buildWhatsAppReminderMessage(member, gymName, overrideType);
-  const url = buildWhatsAppWebUrl(member?.phone, message);
-  if (!url) {
-    return { ok: false, error: 'Valid 10-digit phone number is required to send a WhatsApp message.' };
+export const isMobileDevice = () => {
+  if (typeof navigator === 'undefined') return false;
+  if (navigator.userAgentData?.mobile === true) return true;
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+    return true;
   }
-  window.open(url, '_blank', 'noopener,noreferrer');
-  return { ok: true, url, message };
+  return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+};
+
+const isTrustedWhatsAppUrl = (url) =>
+  typeof url === 'string' &&
+  (url.startsWith('https://wa.me/') || url.startsWith('https://web.whatsapp.com/send?'));
+
+/**
+ * Builds a device-appropriate WhatsApp URL:
+ * - Mobile/tablet: universal deep link (`https://wa.me/<phone>?text=...`) that opens native WhatsApp.
+ * - Desktop: WhatsApp Web compose link (`https://web.whatsapp.com/send?phone=<phone>&text=...`).
+ */
+export const buildWhatsAppUrl = (phone, message, forceMobile = isMobileDevice()) => {
+  const cleanPhone = normalizeWhatsAppPhone(phone);
+  if (!cleanPhone) return null;
+  const encodedText = encodeURIComponent(message || '');
+  if (forceMobile) {
+    return `https://wa.me/${cleanPhone}?text=${encodedText}`;
+  }
+  return `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedText}`;
+};
+
+export const buildWhatsAppWebUrl = (phone, message, forceMobile = isMobileDevice()) =>
+  buildWhatsAppUrl(phone, message, forceMobile);
+
+/**
+ * Launches WhatsApp strictly in a NEW browser tab without ever navigating away from or replacing
+ * the current LeopardX Gyms tab. Severs `window.opener` for `noopener` security while still
+ * accurately detecting genuine browser popup blocks.
+ */
+export const openWhatsAppChat = (phone, message, forceMobile = isMobileDevice()) => {
+  const url = buildWhatsAppUrl(phone, message, forceMobile);
+  if (!url || !isTrustedWhatsAppUrl(url)) {
+    return { ok: false, blocked: false, error: 'Valid 10-digit Indian WhatsApp number is required.' };
+  }
+
+  if (typeof window !== 'undefined') {
+    const newTab = window.open(url, '_blank');
+    if (newTab) {
+      try {
+        newTab.opener = null;
+      } catch (_e) {
+        // Cross-origin or read-only opener protection
+      }
+      return { ok: true, blocked: false, url };
+    }
+
+    return {
+      ok: false,
+      blocked: true,
+      url,
+      error: 'Pop-up was blocked by your browser. Please allow pop-ups for this site so WhatsApp opens in a new tab.'
+    };
+  }
+
+  return { ok: true, blocked: false, url };
+};
+
+/**
+ * Opens WhatsApp with the payment reminder message only when Balance Due > ₹0 and phone is valid.
+ */
+export const openWhatsAppReminder = (member, gymName = '5050 Fitness Club') => {
+  const message = buildPaymentReminderMessage(member, gymName);
+  if (!message) {
+    return { ok: false, error: 'No pending balance due. Payment reminder is not required.' };
+  }
+  const result = openWhatsAppChat(member?.phone, message);
+  if (!result.ok) return result;
+  return { ...result, message };
 };

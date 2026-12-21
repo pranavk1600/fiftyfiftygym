@@ -1,5 +1,6 @@
 import { BrevoClient } from '@getbrevo/brevo';
 import { sanitizeEmailUrl } from '../config/frontend.config.js';
+import { formatDisplayReceiptNumber } from '../utils/receiptHelper.js';
 
 /**
  * Initializes the BrevoClient using BREVO_API_KEY from environment.
@@ -845,9 +846,10 @@ export const sendMemberInvitationEmail = async ({
     };
   }
 
+  const displayReceiptNo = formatDisplayReceiptNumber(receiptNumber);
   const resolvedGymName = gymName || 'LeopardxGyms';
   const subject = `Welcome to ${resolvedGymName} – Your Member Portal Access`;
-  const resolvedId = idNo || receiptNumber || 'N/A';
+  const resolvedId = idNo || displayReceiptNo || 'N/A';
   const resolvedStartDate = startDate || joinDate;
 
   const htmlContent = renderMemberInvitationHtml({
@@ -882,9 +884,9 @@ export const sendMemberInvitationEmail = async ({
     expiryDays
   });
 
-  const attachments = receiptPdfBuffer && Buffer.isBuffer(receiptPdfBuffer) && receiptPdfBuffer.length > 0 && receiptNumber ? [
+  const attachments = receiptPdfBuffer && Buffer.isBuffer(receiptPdfBuffer) && receiptPdfBuffer.length > 0 && displayReceiptNo ? [
     {
-      name: `${String(receiptNumber).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+      name: `${String(displayReceiptNo).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
       content: receiptPdfBuffer.toString('base64')
     }
   ] : undefined;
@@ -916,7 +918,8 @@ export const sendMemberReceiptEmail = async ({
   pdfBuffer
 }) => {
   const isPaid = (paymentStatus || '').toUpperCase() === 'PAID';
-  const subject = `${isPaid ? 'Payment Receipt' : 'Membership Acknowledgement'} ${receiptNumber} – ${gymName}`;
+  const displayReceiptNo = formatDisplayReceiptNumber(receiptNumber) || 'RECEIPT';
+  const subject = `${isPaid ? 'Payment Receipt' : 'Membership Acknowledgement'} ${displayReceiptNo} – ${gymName}`;
 
   const brandOrange = '#FF6B00';
   const logoHtml = gymLogoUrl
@@ -957,7 +960,7 @@ export const sendMemberReceiptEmail = async ({
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 18px;">
                 <tr>
                   <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Receipt Number:</td>
-                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FF8533; text-align: right;">${receiptNumber}</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FF8533; text-align: right;">${displayReceiptNo}</td>
                 </tr>
                 <tr>
                   <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Membership Plan:</td>
@@ -973,7 +976,7 @@ export const sendMemberReceiptEmail = async ({
                 </tr>
               </table>
               <div style="margin-top: 16px; padding: 12px 14px; background: rgba(255, 107, 0, 0.08); border-radius: 8px; font-size: 12px; color: #FF8533;">
-                📎 <strong>Attachment Included:</strong> Your official PDF receipt (<code>${receiptNumber}.pdf</code>) is attached to this email.
+                📎 <strong>Attachment Included:</strong> Your official PDF receipt (<code>${displayReceiptNo}.pdf</code>) is attached to this email.
               </div>
             </td>
           </tr>
@@ -994,20 +997,20 @@ Hello ${memberName},
 
 Please find your official membership document attached.
 
-Receipt Number: ${receiptNumber}
+Receipt Number: ${displayReceiptNo}
 Membership Plan: ${planName}
 Amount: Rs. ${parseFloat(amount || 0).toFixed(2)}
 Status: ${paymentStatus}
 Joining Date: ${joinDate || 'N/A'}
 Expiry Date: ${expiryDate || 'N/A'}
 
-Attachment: ${receiptNumber}.pdf
+Attachment: ${displayReceiptNo}.pdf
 
 © 2026 ${gymName} • FiftyFifty Gym Management Software`;
 
   const attachments = pdfBuffer && receiptNumber ? [
     {
-      name: `${receiptNumber}.pdf`,
+      name: `${displayReceiptNo}.pdf`,
       content: pdfBuffer.toString('base64')
     }
   ] : undefined;
@@ -1041,6 +1044,7 @@ export const renderMemberRenewalHtml = ({
   receiptNumber
 }) => {
   const safeLoginUrl = sanitizeEmailUrl(loginUrl);
+  const displayReceiptNo = formatDisplayReceiptNumber(receiptNumber);
   const brandOrange = '#FF6B00';
   const logoHtml = gymLogoUrl
     ? `<img src="${gymLogoUrl}" alt="${gymName}" style="max-height: 48px; max-width: 180px; object-fit: contain; margin-bottom: 12px; display: block;" />`
@@ -1080,9 +1084,9 @@ export const renderMemberRenewalHtml = ({
                   <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Member ID:</td>
                   <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FFFFFF; text-align: right;">#${idNo || 'N/A'}</td>
                 </tr>
-                ${receiptNumber ? `<tr>
+                ${displayReceiptNo ? `<tr>
                   <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">Receipt Number:</td>
-                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FF8533; text-align: right;">#${receiptNumber}</td>
+                  <td style="padding-bottom: 8px; font-size: 13px; font-weight: 600; color: #FF8533; text-align: right;">${displayReceiptNo}</td>
                 </tr>` : ''}
                 <tr>
                   <td style="padding-bottom: 8px; font-size: 13px; color: #94A3B8;">New Plan:</td>
@@ -1105,8 +1109,8 @@ export const renderMemberRenewalHtml = ({
                   <td style="font-size: 13px; font-weight: 700; color: ${parseFloat(balanceAmount || 0) > 0 ? '#F59E0B' : '#10B981'}; text-align: right;">Rs. ${parseFloat(balanceAmount || 0).toFixed(2)}</td>
                 </tr>
               </table>
-              ${receiptNumber ? `<div style="margin-top: 16px; padding: 12px 14px; background: rgba(255, 107, 0, 0.08); border-radius: 8px; font-size: 12px; color: #FF8533;">
-                📎 <strong>Attachment Included:</strong> Your official PDF receipt (<code>${receiptNumber}.pdf</code>) is attached to this email.
+              ${displayReceiptNo ? `<div style="margin-top: 16px; padding: 12px 14px; background: rgba(255, 107, 0, 0.08); border-radius: 8px; font-size: 12px; color: #FF8533;">
+                📎 <strong>Attachment Included:</strong> Your official PDF receipt (<code>${displayReceiptNo}.pdf</code>) is attached to this email.
               </div>` : ''}
             </td>
           </tr>
@@ -1145,6 +1149,7 @@ export const renderMemberRenewalText = ({
   receiptNumber
 }) => {
   const safeLoginUrl = sanitizeEmailUrl(loginUrl);
+  const displayReceiptNo = formatDisplayReceiptNumber(receiptNumber);
   return `MEMBERSHIP RENEWED — ${gymName.toUpperCase()}
 
 Hello ${memberName},
@@ -1152,7 +1157,7 @@ Hello ${memberName},
 Your new membership plan at ${gymName} is now active!
 
 Member ID: #${idNo || 'N/A'}
-${receiptNumber ? `Receipt Number: #${receiptNumber}\n` : ''}New Plan: ${planName} (${durationMonths} Month${durationMonths > 1 ? 's' : ''})
+${displayReceiptNo ? `Receipt Number: ${displayReceiptNo}\n` : ''}New Plan: ${planName} (${durationMonths} Month${durationMonths > 1 ? 's' : ''})
 Validity: ${startDate || 'N/A'} to ${expiryDate || 'N/A'}
 Total Fee: Rs. ${parseFloat(totalAmount || 0).toFixed(2)}
 Amount Paid: Rs. ${parseFloat(paidAmount || 0).toFixed(2)}
@@ -1216,9 +1221,10 @@ export const sendMemberRenewalEmail = async ({
     receiptNumber
   });
 
-  const attachments = receiptPdfBuffer && Buffer.isBuffer(receiptPdfBuffer) && receiptPdfBuffer.length > 0 && receiptNumber ? [
+  const displayReceiptNo = formatDisplayReceiptNumber(receiptNumber);
+  const attachments = receiptPdfBuffer && Buffer.isBuffer(receiptPdfBuffer) && receiptPdfBuffer.length > 0 && displayReceiptNo ? [
     {
-      name: `${String(receiptNumber).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+      name: `${String(displayReceiptNo).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
       content: receiptPdfBuffer.toString('base64')
     }
   ] : undefined;

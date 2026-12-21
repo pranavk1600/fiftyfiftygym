@@ -10,6 +10,7 @@ import {
 } from '../services/storage.service.js';
 import { generateMembershipReceiptPdf } from '../services/pdf.service.js';
 import { sendMemberReceiptEmail } from '../services/email.service.js';
+import { formatDisplayReceiptNumber } from '../utils/receiptHelper.js';
 
 const router = Router();
 
@@ -252,9 +253,10 @@ router.get('/:receiptId/preview', optionalAuthenticate, async (req, res, next) =
 
     // Generate official PDF dynamically on-the-fly (zero storage)
     const pdfBuffer = await generateReceiptPdfFromRecord(receipt);
+    const displayReceiptNo = formatDisplayReceiptNumber(receipt.receiptNumber) || 'receipt';
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${receipt.receiptNumber}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="${displayReceiptNo}.pdf"`);
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Cache-Control', 'private, no-cache, no-store');
 
@@ -291,9 +293,10 @@ router.get('/:receiptId/download', optionalAuthenticate, async (req, res, next) 
 
     // Generate official PDF dynamically on-the-fly (zero storage)
     const pdfBuffer = await generateReceiptPdfFromRecord(receipt);
+    const displayReceiptNo = formatDisplayReceiptNumber(receipt.receiptNumber) || 'receipt';
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${receipt.receiptNumber}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${displayReceiptNo}.pdf"`);
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Cache-Control', 'private, no-cache, no-store');
 
@@ -339,12 +342,14 @@ router.post('/:receiptId/resend', authenticate, async (req, res, next) => {
       pdfBuffer
     });
 
+    const displayReceiptNo = formatDisplayReceiptNumber(receipt.receiptNumber);
+
     if (emailResult.success) {
       return ApiResponse.success(res, {
         delivered: true,
         receiptNumber: receipt.receiptNumber,
         recipient: receipt.memberEmail
-      }, `Receipt ${receipt.receiptNumber} was successfully sent to ${receipt.memberEmail}`);
+      }, `Receipt ${displayReceiptNo} was successfully sent to ${receipt.memberEmail}`);
     } else {
       return ApiResponse.error(res, `Failed to dispatch email via Brevo: ${emailResult.error || emailResult.message || 'Delivery error'}`, 502);
     }

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { UserPlus, ChevronLeft, ChevronRight, Upload, Trash2, RefreshCw, Search, X, MessageCircle, Eye, Receipt, Edit2, Send } from 'lucide-react';
+import { UserPlus, ChevronLeft, ChevronRight, Upload, Trash2, RefreshCw, Search, X, MessageCircle, Eye, Receipt, Edit2 } from 'lucide-react';
 import { Button } from '../../../shared/components/Button/Button';
 import { Badge } from '../../../shared/components/Badge/Badge';
 import { Table } from '../../../shared/components/Table/Table';
@@ -8,9 +8,24 @@ import { ImportMembersModal } from './ImportMembersModal';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
-import { openWhatsAppReminder, detectReminderContext } from '../../../shared/utils/whatsappReminder';
+import {
+  buildRenewalWhatsAppMessage,
+  detectReminderContext,
+  openWhatsAppChat,
+  validateIndianWhatsAppPhone
+} from '../../../shared/utils/whatsappReminder';
 
-import { formatExcelDate, formatCurrency } from '../../../shared/utils/formatters';
+import { formatExcelDate, formatCurrency, formatDisplayReceiptNumber } from '../../../shared/utils/formatters';
+import {
+  DEFAULT_MEMBERS_PAGE_SIZE,
+  MONTH_FILTER_OPTIONS,
+  YEAR_FILTER_OPTIONS,
+  getLastPageNumber,
+  getMemberJoinMonth,
+  getMemberJoinYear,
+  sortMembersByIdAsc,
+  validateAndParsePageNumber
+} from '../../../shared/utils/memberSort';
 
 // Modular Subcomponents & Columns
 import { getMemberColumns } from './components/memberTableColumns';
@@ -21,6 +36,7 @@ import { MemberProfileModal } from './components/MemberProfileModal';
 import { ReceiptViewerModal } from './components/ReceiptViewerModal';
 import { CustomAlertModal } from './components/CustomAlertModal';
 import { WhatsAppReminderModal } from './components/WhatsAppReminderModal';
+import { AddWhatsAppNumberModal } from './components/AddWhatsAppNumberModal';
 
 // Styles
 import './styles/memberManagement.css';
@@ -33,8 +49,12 @@ export const MemberManagementScreen = () => {
   const gymName = user?.gymName || user?.gym?.name || 'FiftyFifty Gym';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [monthFilter, setMonthFilter] = useState('ALL');
+  const [yearFilter, setYearFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 25;
+  const [pageInput, setPageInput] = useState('1');
+  const [pageInputError, setPageInputError] = useState('');
+  const PAGE_SIZE = DEFAULT_MEMBERS_PAGE_SIZE;
 
   const [members, setMembers] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -56,6 +76,9 @@ export const MemberManagementScreen = () => {
   const [memberToRenew, setMemberToRenew] = useState(null);
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
   const [whatsAppQueue, setWhatsAppQueue] = useState([]);
+  const [addPhoneMember, setAddPhoneMember] = useState(null);
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
+  const [addPhoneServerError, setAddPhoneServerError] = useState('');
 
   // Custom Alert Modal state
   const [alertModal, setAlertModal] = useState({
@@ -130,7 +153,7 @@ export const MemberManagementScreen = () => {
       const res = await apiClient.get('/members');
       const data = res.data?.data || res.data;
       if (Array.isArray(data)) {
-        setMembers(data);
+        setMembers(sortMembersByIdAsc(data));
       }
     } catch (err) {
       console.warn('[Members Load Notice]:', err.message);
@@ -171,7 +194,7 @@ export const MemberManagementScreen = () => {
     try {
       const res = await apiClient.post('/members', formData);
       const created = res.data?.data || res.data;
-      setMembers((prev) => [created, ...prev]);
+      setMembers((prev) => sortMembersByIdAsc([created, ...prev]));
       setIsAddModalOpen(false);
 
       const emailSent = Boolean(created.email && created.emailStatus === 'sent');
@@ -181,9 +204,6 @@ export const MemberManagementScreen = () => {
       // WhatsApp Web Chat Integration: open chat with pre-filled message
       const memberPhone = created.phone || formData.phone;
       if (memberPhone) {
-        const digits = String(memberPhone).replace(/\D/g, '');
-        const cleanPhone = digits.length === 10 ? `91${digits}` : digits;
-
         const gymName = created.gymName || 'FiftyFifty Gym';
         const memberName = created.name || formData.name;
         const idNo = created.id || created.customMemberId || formData.customMemberId || created.receiptNumber || formData.receiptNumber;
@@ -246,9 +266,10 @@ export const MemberManagementScreen = () => {
           `Thank you for choosing *${gymName}*! Stay fit and healthy! 💪🔥`
         );
 
-        const waText = encodeURIComponent(msgLines.join('\n'));
-        const whatsappUrl = `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${waText}`;
-        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+        const waResult = openWhatsAppChat(memberPhone, msgLines.join('\n'));
+        if (waResult?.blocked) {
+          showToast('Member registered! Allow pop-ups in your browser to auto-open WhatsApp in a new tab.', 'warning');
+        }
       }
     } catch (err) {
       const errData = err.response?.data;
@@ -290,59 +311,100 @@ export const MemberManagementScreen = () => {
       const renewed = res.data?.data || res.data;
 
       setMembers((prev) =>
-        prev.map((m) =>
-          m.id === memberId
-            ? { ...renewed, planCount: (m.planCount || 1) + 1 }
-            : m
+        sortMembersByIdAsc(
+          prev.map((m) =>
+            m.id === memberId
+              ? { ...renewed, planCount: (m.planCount || 1) + 1 }
+              : m
+          )
         )
       );
       setIsRenewModalOpen(false);
       setMemberToRenew(null);
 
-      const emailNote = renewed.email && renewed.emailStatus === 'sent'
-        ? ` and confirmation email sent to ${renewed.email}`
-        : '';
-      showToast(`Plan renewed for ${renewed.name}${emailNote}!`, 'success');
+      const receiptNo = renewed.receiptNumber || renewed.receipt?.receiptNumber || renewed.customMemberId || renewed.id;
+      const displayReceiptNo = formatDisplayReceiptNumber(receiptNo) || receiptNo;
+      const effectiveReceiptId = renewed.receipt?.id || receiptNo;
 
-      if (openWhatsApp && renewed.phone) {
-        const digits = String(renewed.phone).replace(/\D/g, '');
-        const cleanPhone = digits.length === 10 ? `91${digits}` : digits;
-        const gymName = renewed.gymName || 'FiftyFifty Gym';
-        const idNo = renewed.customMemberId || renewed.id;
-        const receiptNo = renewed.receiptNumber || renewed.receipt?.receiptNumber || idNo;
+      // 1. Separate notification for successful renewal & receipt generation
+      showToast(
+        `Membership renewed for ${renewed.name} (Receipt ${displayReceiptNo})!`,
+        'success'
+      );
 
-        let loginUrl = renewed.loginUrl;
-        if (loginUrl) {
-          loginUrl = loginUrl.replace(/^https?:\/\/[^\/]+/, 'https://leopardxgyms.vercel.app');
+      // 2. WhatsApp renewal notification (new browser tab, non-blocking)
+      let waBlockedResult = null;
+      let waPhone = null;
+      let renewalWaMsg = '';
+      if (openWhatsApp) {
+        waPhone = renewed.phone || payload.phone;
+        renewalWaMsg = buildRenewalWhatsAppMessage(renewed, gymName, payload);
+        const waResult = openWhatsAppChat(waPhone, renewalWaMsg);
+        if (waResult?.ok) {
+          showToast(`WhatsApp renewal summary opened in a new tab for ${renewed.name}.`, 'info');
+        } else {
+          waBlockedResult = waResult;
+        }
+      }
+
+      // 3. Email payment receipt notification status (separate from renewal)
+      const emailRequested = Boolean(payload.sendEmail && (renewed.email || payload.email));
+      const emailFailed = emailRequested && renewed.emailStatus === 'failed';
+      if (emailRequested && renewed.emailStatus === 'sent') {
+        showToast(
+          `Payment receipt ${displayReceiptNo} PDF emailed to ${renewed.email || payload.email}.`,
+          'success'
+        );
+      }
+
+      // 4. Offer non-duplicating retry options if WhatsApp or Email failed after renewal succeeded
+      if (emailFailed || waBlockedResult) {
+        const failureLines = [];
+        if (emailFailed) {
+          failureLines.push(`• Email delivery to ${renewed.email || payload.email} failed: ${renewed.emailError || 'Mail service unavailable'}`);
+        }
+        if (waBlockedResult) {
+          failureLines.push(`• WhatsApp new tab could not open automatically: ${waBlockedResult.error || 'Pop-up blocked'}`);
         }
 
-        const msgLines = [
-          `🔄 *MEMBERSHIP RENEWED — ${gymName.toUpperCase()}*`,
-          ``,
-          `Hello *${renewed.name}*,`,
-          `Your gym membership has been renewed! Here are your updated plan details:`,
-          ``,
-          `📋 *UPDATED MEMBERSHIP SUMMARY:*`,
-          `• *Member ID:* ${idNo}`,
-          `• *Receipt #:* ${receiptNo}`,
-          `• *New Plan:* ${renewed.plan || payload.plan}`,
-          `• *Duration:* ${renewed.durationMonths || payload.durationMonths} Month(s)`,
-          `• *Start Date:* ${formatExcelDate(renewed.joinDate || payload.startDate)}`,
-          `• *Expiry Date:* ${formatExcelDate(renewed.expiryDate || payload.expiryDate)}`,
-          ``,
-          `💰 *PAYMENT DETAILS:*`,
-          `• *Total Fee:* ₹${renewed.totalAmount ?? payload.totalAmount}`,
-          `• *Amount Paid:* ₹${renewed.paidAmount ?? payload.paidAmount}`,
-          `• *Balance Due:* ₹${renewed.balanceAmount ?? payload.balanceAmount}`
-        ];
+        const retryLabel = emailFailed && waBlockedResult
+          ? 'Retry Notifications'
+          : emailFailed
+            ? 'Retry Email Receipt'
+            : 'Open WhatsApp Tab';
 
-        if (loginUrl) {
-          msgLines.push(``, `📲 *Member Login Portal:*`, `${loginUrl}`);
-        }
-        msgLines.push(``, `Thank you for staying with *${gymName}*! 💪🔥`);
-
-        const waText = encodeURIComponent(msgLines.join('\n'));
-        window.open(`https://web.whatsapp.com/send?phone=${cleanPhone}&text=${waText}`, '_blank', 'noopener,noreferrer');
+        showAlert({
+          type: 'warning',
+          title: 'Renewal Saved — Notification Action Needed',
+          message: `Plan renewal and Receipt ${displayReceiptNo} were saved successfully, but notification delivery needs a retry (no duplicate receipt will be created):`,
+          details: failureLines.join('\n'),
+          confirmText: retryLabel,
+          cancelText: 'Close',
+          onConfirm: async () => {
+            closeAlert();
+            if (waBlockedResult && waPhone && renewalWaMsg) {
+              const retryWa = openWhatsAppChat(waPhone, renewalWaMsg);
+              if (retryWa?.ok) {
+                showToast(`WhatsApp opened in a new tab for ${renewed.name}.`, 'success');
+              } else {
+                showToast(retryWa?.error || 'Please allow pop-ups in your browser to open WhatsApp.', 'warning');
+              }
+            }
+            if (emailFailed && effectiveReceiptId) {
+              try {
+                await apiClient.post(`/receipts/${effectiveReceiptId}/resend`);
+                showToast(`Receipt ${displayReceiptNo} PDF successfully resent to ${renewed.email || payload.email}!`, 'success');
+              } catch (retryErr) {
+                showAlert({
+                  type: 'danger',
+                  title: 'Email Retry Failed',
+                  message: retryErr.response?.data?.message || retryErr.message || 'Could not resend receipt email.',
+                  confirmText: 'Close'
+                });
+              }
+            }
+          }
+        });
       }
     } catch (err) {
       showAlert({
@@ -363,7 +425,7 @@ export const MemberManagementScreen = () => {
     try {
       const res = await apiClient.put(`/members/${memberToEdit.id}`, formData);
       const updated = res.data?.data || res.data || { ...memberToEdit, ...formData };
-      setMembers((prev) => prev.map((m) => (m.id === memberToEdit.id ? updated : m)));
+      setMembers((prev) => sortMembersByIdAsc(prev.map((m) => (m.id === memberToEdit.id ? updated : m))));
       setIsEditModalOpen(false);
       setMemberToEdit(null);
       showToast(`Member ${updated.name} updated successfully!`, 'success');
@@ -607,66 +669,237 @@ export const MemberManagementScreen = () => {
         m.id?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         m.phone?.includes(searchTerm) ||
         m.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        m.receiptNumber?.toLowerCase().includes(searchTerm.toLowerCase());
+        m.receiptNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        formatDisplayReceiptNumber(m.receiptNumber)?.toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchStatus =
         statusFilter === 'ALL' ||
         (statusFilter === 'BALANCE_DUE'
           ? parseFloat(m.balanceAmount || 0) > 0
-          : statusFilter === 'EXPIRING_SOON'
-            ? detectReminderContext(m).isExpiringSoon
-            : statusFilter === 'EXPIRED'
-              ? detectReminderContext(m).isExpired
-              : (m.status && m.status.toUpperCase() === statusFilter.toUpperCase()));
+          : statusFilter === 'ACTIVE'
+            ? (String(m.status || '').toLowerCase() === 'active' || String(m.status || '').toLowerCase() === 'expiring_soon')
+            : statusFilter === 'EXPIRING_SOON'
+              ? detectReminderContext(m).isExpiringSoon
+              : statusFilter === 'EXPIRED'
+                ? detectReminderContext(m).isExpired
+                : (m.status && m.status.toUpperCase() === statusFilter.toUpperCase()));
 
-      return matchSearch && matchStatus;
+      const matchMonth =
+        monthFilter === 'ALL' || getMemberJoinMonth(m) === monthFilter;
+
+      const matchYear =
+        yearFilter === 'ALL' || getMemberJoinYear(m) === yearFilter;
+
+      return matchSearch && matchStatus && matchMonth && matchYear;
     });
-  }, [members, searchTerm, statusFilter]);
+  }, [members, searchTerm, statusFilter, monthFilter, yearFilter]);
 
   const filterCounts = useMemo(() => {
+    let all = 0;
+    let active = 0;
     let expiringSoon = 0;
     let expired = 0;
     let balanceDue = 0;
     for (const m of members) {
+      if (monthFilter !== 'ALL' && getMemberJoinMonth(m) !== monthFilter) {
+        continue;
+      }
+      if (yearFilter !== 'ALL' && getMemberJoinYear(m) !== yearFilter) {
+        continue;
+      }
+      all++;
+      const statusNorm = String(m.status || '').toLowerCase();
+      if (statusNorm === 'active' || statusNorm === 'expiring_soon') {
+        active++;
+      }
       const ctx = detectReminderContext(m);
       if (ctx.isExpiringSoon) expiringSoon++;
       if (ctx.isExpired) expired++;
       if (ctx.hasBalanceDue) balanceDue++;
     }
-    return { all: members.length, expiringSoon, expired, balanceDue };
-  }, [members]);
+    return { all, active, expiringSoon, expired, balanceDue };
+  }, [members, monthFilter, yearFilter]);
 
-  const handleSendWhatsAppSingle = (member) => {
-    const res = openWhatsAppReminder(member, gymName);
-    if (!res.ok) {
-      showToast(res.error || 'Valid 10-digit phone number required', 'warning');
-    } else {
-      showToast(`Opening WhatsApp chat for ${member.name}...`, 'success');
+  // Fetch live recalculated Total, Received, and Balance Due from DB for payment reminders
+  const fetchVerifiedReminderMember = async (memberId) => {
+    const res = await apiClient.get(`/members/${memberId}/payment-reminder`);
+    const payload = res.data?.data || res.data;
+    const verifiedMember = payload?.member;
+    if (!verifiedMember) return null;
+
+    setMembers((prev) =>
+      prev.map((m) => (m.id === verifiedMember.id ? { ...m, ...verifiedMember } : m))
+    );
+    return verifiedMember;
+  };
+
+  // Save/update only the member's WhatsApp number in DB and update UI state
+  const handleSaveWhatsAppNumber = async (member, canonicalPhone10) => {
+    setIsSavingPhone(true);
+    setAddPhoneServerError('');
+    try {
+      const res = await apiClient.patch(`/members/${member.id}/whatsapp-number`, {
+        phone: canonicalPhone10
+      });
+      const updated = res.data?.data || res.data;
+      const mergedMember = { ...member, ...updated, phone: updated?.phone || canonicalPhone10 };
+
+      setMembers((prev) =>
+        prev.map((m) => (m.id === member.id ? { ...m, ...mergedMember } : m))
+      );
+      setSelectedMember((prev) => (prev?.id === member.id ? { ...prev, ...mergedMember } : prev));
+      setAddPhoneMember(null);
+      showToast(`WhatsApp number saved for ${mergedMember.name}.`, 'success');
+      return mergedMember;
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to save WhatsApp number.';
+      setAddPhoneServerError(msg);
+      throw new Error(msg);
+    } finally {
+      setIsSavingPhone(false);
     }
   };
 
-  const handleBulkWhatsApp = () => {
+  const handleSavePhoneAndContinue = async (member, canonicalPhone10) => {
+    try {
+      const updatedMember = await handleSaveWhatsAppNumber(member, canonicalPhone10);
+      if (parseFloat(updatedMember?.balanceAmount || 0) <= 0) {
+        showAlert({
+          type: 'info',
+          title: 'Payment Already Completed',
+          message: `${updatedMember.name} has ₹0 pending balance. Payment reminder cancelled.`,
+          confirmText: 'Close'
+        });
+        return;
+      }
+      setWhatsAppQueue([updatedMember]);
+      setIsWhatsAppModalOpen(true);
+    } catch (_err) {
+      // Error surfaced inside AddWhatsAppNumberModal
+    }
+  };
+
+  const handleSendWhatsAppSingle = async (member) => {
+    if (!member?.id) return;
+
+    try {
+      const freshMember = await fetchVerifiedReminderMember(member.id);
+      if (!freshMember) {
+        showToast('Could not verify member payment details from database.', 'warning');
+        return;
+      }
+
+      const liveBalance = parseFloat(freshMember.balanceAmount || 0);
+      if (!Number.isFinite(liveBalance) || liveBalance <= 0) {
+        showAlert({
+          type: 'info',
+          title: 'No Pending Balance',
+          message: `${freshMember.name} has ₹0 balance due based on latest payment records. Payment reminders are only sent when a balance is pending.`,
+          confirmText: 'OK'
+        });
+        return;
+      }
+
+      const phoneCheck = validateIndianWhatsAppPhone(freshMember.phone);
+      if (!phoneCheck.valid) {
+        setAddPhoneServerError('');
+        setAddPhoneMember(freshMember);
+        return;
+      }
+
+      setWhatsAppQueue([freshMember]);
+      setIsWhatsAppModalOpen(true);
+    } catch (err) {
+      showToast(err.response?.data?.message || err.message || 'Failed to verify member balance.', 'danger');
+    }
+  };
+
+  const handleBulkWhatsApp = async () => {
     const selectedList = members.filter((m) => selectedMemberIds.has(m.id));
-    if (selectedList.length === 0) return;
-    if (selectedList.length === 1) {
-      handleSendWhatsAppSingle(selectedList[0]);
+    const pendingSelected = selectedList.filter((m) => parseFloat(m.balanceAmount || 0) > 0);
+    if (pendingSelected.length === 0) {
+      showToast('None of the selected members have a pending payment balance.', 'warning');
       return;
     }
-    setWhatsAppQueue(selectedList);
-    setIsWhatsAppModalOpen(true);
+    if (pendingSelected.length === 1) {
+      await handleSendWhatsAppSingle(pendingSelected[0]);
+      return;
+    }
+
+    try {
+      const verifiedList = (
+        await Promise.all(
+          pendingSelected.map((m) => fetchVerifiedReminderMember(m.id).catch(() => m))
+        )
+      ).filter((m) => m && parseFloat(m.balanceAmount || 0) > 0);
+
+      if (verifiedList.length === 0) {
+        showToast('All selected members already have ₹0 pending balance.', 'info');
+        return;
+      }
+      setWhatsAppQueue(verifiedList);
+      setIsWhatsAppModalOpen(true);
+    } catch (err) {
+      showToast(err.message || 'Failed to prepare payment reminders.', 'danger');
+    }
   };
 
-  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / PAGE_SIZE));
+  const totalPages = getLastPageNumber(filteredMembers.length, PAGE_SIZE);
+  const hasInitializedPageRef = useRef(false);
+  const prevFiltersRef = useRef({ searchTerm, statusFilter, monthFilter, yearFilter });
 
+  // Open on the last page by default once initial members finish loading
   useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, statusFilter]);
+    if (!isLoading && !hasInitializedPageRef.current) {
+      hasInitializedPageRef.current = true;
+      setCurrentPage(totalPages);
+      setPageInput(String(totalPages));
+      setPageInputError('');
+    }
+  }, [isLoading, totalPages]);
+
+  // Recalculate and jump to the last page when search, status, month, or year filters change
+  useEffect(() => {
+    const filtersChanged =
+      prevFiltersRef.current.searchTerm !== searchTerm ||
+      prevFiltersRef.current.statusFilter !== statusFilter ||
+      prevFiltersRef.current.monthFilter !== monthFilter ||
+      prevFiltersRef.current.yearFilter !== yearFilter;
+
+    if (filtersChanged) {
+      prevFiltersRef.current = { searchTerm, statusFilter, monthFilter, yearFilter };
+      if (hasInitializedPageRef.current) {
+        setCurrentPage(totalPages);
+        setPageInput(String(totalPages));
+        setPageInputError('');
+      }
+    }
+  }, [searchTerm, statusFilter, monthFilter, yearFilter, totalPages]);
 
   useEffect(() => {
     if (currentPage > totalPages) {
       setCurrentPage(totalPages);
+      setPageInput(String(totalPages));
+      setPageInputError('');
     }
   }, [currentPage, totalPages]);
+
+  const handleNavigatePage = (targetPage) => {
+    const clamped = Math.max(1, Math.min(totalPages, targetPage));
+    setCurrentPage(clamped);
+    setPageInput(String(clamped));
+    setPageInputError('');
+  };
+
+  const handleGoToPage = (e) => {
+    e.preventDefault();
+    const result = validateAndParsePageNumber(pageInput, totalPages);
+    if (!result.valid) {
+      setPageInputError(result.error);
+      return;
+    }
+    handleNavigatePage(result.page);
+  };
 
   const paginatedMembers = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE;
@@ -745,11 +978,13 @@ export const MemberManagementScreen = () => {
   };
 
   // Table Columns Definition
+  const pageOffset = (currentPage - 1) * PAGE_SIZE;
+
   const columns = useMemo(() => {
     return getMemberColumns({
+      pageOffset,
       onSelectMember: (m) => setSelectedMember(m),
       onOpenReceipt: handleOpenReceiptModal,
-      onResendInvitation: handleResendInvitation,
       onRenewMember: (m) => {
         setMemberToRenew(m);
         setIsRenewModalOpen(true);
@@ -760,15 +995,113 @@ export const MemberManagementScreen = () => {
         setIsEditModalOpen(true);
       },
       onDeleteMember: handleRequestDeleteMember,
-      resendingId,
-      renderInvitationBadge,
-      selectedIds: selectedMemberIds,
-      onToggleSelectRow: handleToggleSelectRow,
-      onToggleSelectAll: handleToggleSelectAll,
-      isAllSelected,
-      isIndeterminate
+      renderInvitationBadge
     });
-  }, [resendingId, selectedMemberIds, isAllSelected, isIndeterminate, paginatedMembers]);
+  }, [pageOffset, paginatedMembers]);
+
+  // Synchronized top & bottom horizontal scrollbars for the Members table
+  const topScrollRef = useRef(null);
+  const tableScrollRef = useRef(null);
+  const ignoreTopScrollRef = useRef(false);
+  const ignoreBottomScrollRef = useRef(false);
+  const topRafRef = useRef(null);
+  const bottomRafRef = useRef(null);
+  const [tableScrollMetrics, setTableScrollMetrics] = useState({ scrollWidth: 0, clientWidth: 0 });
+  const hasHorizontalScroll = tableScrollMetrics.scrollWidth > tableScrollMetrics.clientWidth + 1;
+
+  useEffect(() => {
+    const bottomEl = tableScrollRef.current;
+    if (!bottomEl) return;
+
+    const measureWidths = () => {
+      const nextScrollWidth = bottomEl.scrollWidth;
+      const nextClientWidth = bottomEl.clientWidth;
+      setTableScrollMetrics((prev) =>
+        prev.scrollWidth === nextScrollWidth && prev.clientWidth === nextClientWidth
+          ? prev
+          : { scrollWidth: nextScrollWidth, clientWidth: nextClientWidth }
+      );
+      if (topScrollRef.current && Math.abs(topScrollRef.current.scrollLeft - bottomEl.scrollLeft) > 0.5) {
+        topScrollRef.current.scrollLeft = bottomEl.scrollLeft;
+      }
+    };
+
+    measureWidths();
+
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(measureWidths);
+      resizeObserver.observe(bottomEl);
+      const innerTable = bottomEl.querySelector('.custom-table');
+      if (innerTable) {
+        resizeObserver.observe(innerTable);
+      }
+    }
+
+    window.addEventListener('resize', measureWidths);
+    return () => {
+      window.removeEventListener('resize', measureWidths);
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+    };
+  }, [paginatedMembers, isLoading]);
+
+  useEffect(() => {
+    const topEl = topScrollRef.current;
+    const bottomEl = tableScrollRef.current;
+    if (!hasHorizontalScroll || !topEl || !bottomEl) return;
+
+    topEl.scrollLeft = bottomEl.scrollLeft;
+
+    const createScrollSyncHandler = (sourceEl, targetEl, ignoreSourceRef, ignoreTargetRef, targetRafRef) => () => {
+      if (ignoreSourceRef.current) {
+        ignoreSourceRef.current = false;
+        return;
+      }
+      if (Math.abs(targetEl.scrollLeft - sourceEl.scrollLeft) <= 0.5) return;
+      ignoreTargetRef.current = true;
+      targetEl.scrollLeft = sourceEl.scrollLeft;
+      if (targetRafRef.current) cancelAnimationFrame(targetRafRef.current);
+      targetRafRef.current = requestAnimationFrame(() => {
+        ignoreTargetRef.current = false;
+        targetRafRef.current = null;
+      });
+    };
+
+    const handleTopScroll = createScrollSyncHandler(
+      topEl,
+      bottomEl,
+      ignoreTopScrollRef,
+      ignoreBottomScrollRef,
+      bottomRafRef
+    );
+    const handleBottomScroll = createScrollSyncHandler(
+      bottomEl,
+      topEl,
+      ignoreBottomScrollRef,
+      ignoreTopScrollRef,
+      topRafRef
+    );
+
+    topEl.addEventListener('scroll', handleTopScroll, { passive: true });
+    bottomEl.addEventListener('scroll', handleBottomScroll, { passive: true });
+
+    return () => {
+      topEl.removeEventListener('scroll', handleTopScroll);
+      bottomEl.removeEventListener('scroll', handleBottomScroll);
+      if (topRafRef.current) {
+        cancelAnimationFrame(topRafRef.current);
+        topRafRef.current = null;
+      }
+      if (bottomRafRef.current) {
+        cancelAnimationFrame(bottomRafRef.current);
+        bottomRafRef.current = null;
+      }
+      ignoreTopScrollRef.current = false;
+      ignoreBottomScrollRef.current = false;
+    };
+  }, [hasHorizontalScroll]);
 
   return (
     <div className="member-management-wrapper">
@@ -832,7 +1165,7 @@ export const MemberManagementScreen = () => {
           flexWrap: 'wrap'
         }}
       >
-        <div style={{ flex: '1 1 220px', minWidth: 0, maxWidth: '520px', width: '100%', position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0, maxWidth: '420px', width: '100%', position: 'relative', display: 'flex', alignItems: 'center' }}>
           <Search size={18} color="var(--text-muted)" style={{ position: 'absolute', left: 14, pointerEvents: 'none' }} />
           <input
             type="text"
@@ -873,6 +1206,50 @@ export const MemberManagementScreen = () => {
 
         <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Month:</span>
+            <select
+              className="input-control"
+              aria-label="Filter members by join month"
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              style={{
+                width: '148px',
+                height: '42px',
+                cursor: 'pointer',
+                borderRadius: 'var(--radius-md, 10px)'
+              }}
+            >
+              {MONTH_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Year:</span>
+            <select
+              className="input-control"
+              aria-label="Filter members by join year"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              style={{
+                width: '124px',
+                height: '42px',
+                cursor: 'pointer',
+                borderRadius: 'var(--radius-md, 10px)'
+              }}
+            >
+              {YEAR_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Status:</span>
             <select
               className="input-control"
@@ -911,6 +1288,7 @@ export const MemberManagementScreen = () => {
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: -10 }}>
         {[
           { key: 'ALL', label: `All (${filterCounts.all})` },
+          { key: 'ACTIVE', label: `Active (${filterCounts.active})` },
           { key: 'EXPIRING_SOON', label: `Expiring in 5 Days (${filterCounts.expiringSoon})` },
           { key: 'EXPIRED', label: `Expired (${filterCounts.expired})` },
           { key: 'BALANCE_DUE', label: `Balance Due (${filterCounts.balanceDue})` }
@@ -969,24 +1347,28 @@ export const MemberManagementScreen = () => {
             >
               Deselect All
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={handleBulkWhatsApp}
-              disabled={isDeleting}
-              style={{
-                background: '#16A34A',
-                color: '#fff',
-                border: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontWeight: 600
-              }}
-            >
-              <MessageCircle size={14} />
-              <span>WhatsApp Reminder ({selectedMemberIds.size})</span>
-            </button>
+            {members.some((m) => selectedMemberIds.has(m.id) && parseFloat(m.balanceAmount || 0) > 0) && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleBulkWhatsApp}
+                disabled={isDeleting}
+                style={{
+                  background: '#16A34A',
+                  color: '#fff',
+                  border: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontWeight: 600
+                }}
+              >
+                <MessageCircle size={14} />
+                <span>
+                  Payment Reminder ({members.filter((m) => selectedMemberIds.has(m.id) && parseFloat(m.balanceAmount || 0) > 0).length})
+                </span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm"
@@ -1010,18 +1392,32 @@ export const MemberManagementScreen = () => {
       )}
 
       {/* Main Members Table (Desktop/Tablet) */}
-      <div className="member-table-container members-desktop-only-table">
-        <Table
-          columns={columns}
-          data={paginatedMembers}
-          emptyMessage={
-            isLoading
-              ? 'Loading members...'
-              : members.length === 0
-                ? "No members registered yet. Click 'Add New Member' to register your first member."
-                : 'No members found matching your search.'
-          }
-        />
+      <div className="member-table-shell members-desktop-only-table">
+        {hasHorizontalScroll && (
+          <div
+            ref={topScrollRef}
+            className="member-top-scrollbar"
+            aria-label="Top horizontal table scrollbar"
+          >
+            <div
+              className="member-top-scrollbar-inner"
+              style={{ width: `${tableScrollMetrics.scrollWidth}px` }}
+            />
+          </div>
+        )}
+        <div ref={tableScrollRef} className="member-table-container member-table-scroll-body">
+          <Table
+            columns={columns}
+            data={paginatedMembers}
+            emptyMessage={
+              isLoading
+                ? 'Loading members...'
+                : members.length === 0
+                  ? "No members registered yet. Click 'Add New Member' to register your first member."
+                  : 'No members found matching your search or filter.'
+            }
+          />
+        </div>
       </div>
 
       {/* Mobile-First Member Cards View (<= 768px) */}
@@ -1049,7 +1445,8 @@ export const MemberManagementScreen = () => {
               : 'No members found matching your search.'}
           </div>
         ) : (
-          paginatedMembers.map((m) => {
+          paginatedMembers.map((m, rowIdx) => {
+            const serialNo = pageOffset + rowIdx + 1;
             const isChecked = selectedMemberIds.has(m.id);
             const bal = parseFloat(m.balanceAmount || 0);
             const total = parseFloat(m.totalAmount || 0);
@@ -1084,6 +1481,18 @@ export const MemberManagementScreen = () => {
                         {m.name}
                       </button>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                        <span
+                          style={{
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            color: 'var(--text-secondary)',
+                            background: 'var(--bg-subtle, #F1F5F9)',
+                            padding: '2px 7px',
+                            borderRadius: 6
+                          }}
+                        >
+                          Sr. {serialNo}
+                        </span>
                         <span className="badge-excel-id">#{m.customMemberId || m.id}</span>
                         {m.receiptNumber && (
                           <button
@@ -1092,7 +1501,7 @@ export const MemberManagementScreen = () => {
                             onClick={() => handleOpenReceiptModal(m, m.receiptNumber)}
                             style={{ fontSize: '0.75rem', padding: '2px 7px' }}
                           >
-                            Rc #{m.receiptNumber}
+                            Rc {formatDisplayReceiptNumber(m.receiptNumber)}
                           </button>
                         )}
                       </div>
@@ -1137,14 +1546,16 @@ export const MemberManagementScreen = () => {
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleOpenReceiptModal(m)}>
                     <Receipt size={13} /> Receipt
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => handleSendWhatsAppSingle(m)}
-                    style={{ color: '#15803D', borderColor: 'rgba(22, 163, 74, 0.35)' }}
-                  >
-                    <MessageCircle size={13} /> WhatsApp
-                  </button>
+                  {bal > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleSendWhatsAppSingle(m)}
+                      style={{ color: '#15803D', borderColor: 'rgba(22, 163, 74, 0.35)' }}
+                    >
+                      <MessageCircle size={13} /> WhatsApp
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -1152,14 +1563,6 @@ export const MemberManagementScreen = () => {
                     style={{ color: 'var(--brand-primary)', borderColor: 'rgba(255, 107, 0, 0.35)' }}
                   >
                     <RefreshCw size={13} /> Renew
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={resendingId === m.id}
-                    onClick={() => handleResendInvitation(m)}
-                  >
-                    <Send size={13} /> Invite
                   </button>
                   <button
                     type="button"
@@ -1184,38 +1587,64 @@ export const MemberManagementScreen = () => {
       </div>
 
       {/* Pagination Controls */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
-          paddingTop: 8,
-          fontSize: '0.875rem',
-          color: 'var(--text-secondary)'
-        }}
-      >
-        <span>
-          Showing {paginatedMembers.length} of {filteredMembers.length} {filteredMembers.length !== members.length ? `filtered (${members.length} total)` : 'registered'} members • Page {currentPage} of {totalPages}
+      <div className="member-pagination-bar">
+        <span className="member-pagination-summary">
+          Showing {paginatedMembers.length} of {filteredMembers.length}{' '}
+          {filteredMembers.length !== members.length ? `filtered (${members.length} total)` : 'registered'} members • Page {currentPage} of {totalPages}
         </span>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={currentPage <= 1}
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-          >
-            <ChevronLeft size={16} /> Previous
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={currentPage >= totalPages}
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-          >
-            Next <ChevronRight size={16} />
-          </button>
+
+        <div className="member-pagination-controls">
+          <div className="member-pagination-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={currentPage <= 1}
+              onClick={() => handleNavigatePage(currentPage - 1)}
+            >
+              <ChevronLeft size={16} /> Previous
+            </button>
+
+            <form onSubmit={handleGoToPage} className="member-goto-form" noValidate>
+              <label htmlFor="member-goto-page-input" className="member-goto-label">
+                Go to Page:
+              </label>
+              <input
+                id="member-goto-page-input"
+                type="text"
+                inputMode="numeric"
+                value={pageInput}
+                onChange={(e) => {
+                  setPageInput(e.target.value);
+                  if (pageInputError) setPageInputError('');
+                }}
+                placeholder={`1-${totalPages}`}
+                aria-label="Go to Page"
+                aria-invalid={Boolean(pageInputError)}
+                className={`member-goto-input ${pageInputError ? 'error' : ''}`}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm member-goto-btn"
+              >
+                Go
+              </button>
+            </form>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={currentPage >= totalPages}
+              onClick={() => handleNavigatePage(currentPage + 1)}
+            >
+              Next <ChevronRight size={16} />
+            </button>
+          </div>
+
+          {pageInputError && (
+            <div className="member-goto-error" role="alert">
+              {pageInputError}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1309,12 +1738,27 @@ export const MemberManagementScreen = () => {
         }}
       />
 
-      {/* 7. WhatsApp Reminder Queue Modal (for multiple selected members) */}
+      {/* 7. Add WhatsApp Number Popup (when pending-balance member has no valid saved number) */}
+      <AddWhatsAppNumberModal
+        isOpen={Boolean(addPhoneMember)}
+        onClose={() => {
+          setAddPhoneMember(null);
+          setAddPhoneServerError('');
+        }}
+        member={addPhoneMember}
+        isSaving={isSavingPhone}
+        serverError={addPhoneServerError}
+        onSaveAndContinue={handleSavePhoneAndContinue}
+      />
+
+      {/* 8. WhatsApp Payment Reminder Modal */}
       <WhatsAppReminderModal
         isOpen={isWhatsAppModalOpen}
         onClose={() => setIsWhatsAppModalOpen(false)}
         members={whatsAppQueue}
         gymName={gymName}
+        onUpdatePhone={handleSaveWhatsAppNumber}
+        onVerifyLatestBalance={fetchVerifiedReminderMember}
       />
     </div>
   );

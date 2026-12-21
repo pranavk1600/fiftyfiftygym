@@ -4,7 +4,7 @@ import { Table } from '../../../shared/components/Table/Table';
 import { Badge } from '../../../shared/components/Badge/Badge';
 import { Modal } from '../../../shared/components/Modal/Modal';
 import { Button } from '../../../shared/components/Button/Button';
-import { formatCurrency, formatDate } from '../../../shared/utils/formatters';
+import { formatCurrency, formatDate, formatDisplayReceiptNumber } from '../../../shared/utils/formatters';
 import { useAuth } from '../../../context/AuthContext';
 import { apiClient } from '../../../shared/services/apiClient';
 import { downloadReceiptPdf, previewReceiptPdf } from '../../../shared/utils/receiptDownload';
@@ -36,6 +36,7 @@ export const MemberPaymentHistoryScreen = () => {
         const formatted = (Array.isArray(receiptsData) ? receiptsData : []).map((r) => ({
           ...r,
           id: r.receiptNumber || r.id,
+          displayReceiptNumber: formatDisplayReceiptNumber(r.receiptNumber || r.id),
           receiptId: r.id,
           plan: r.planName || 'Membership Plan',
           amount: parseFloat(r.amount || 0),
@@ -55,7 +56,7 @@ export const MemberPaymentHistoryScreen = () => {
   }, [user]);
 
   const columns = [
-    { header: 'Receipt No.', key: 'id' },
+    { header: 'Receipt No.', key: 'displayReceiptNumber', render: (p) => formatDisplayReceiptNumber(p.receiptNumber || p.id) },
     {
       header: 'Plan Description',
       key: 'plan',
@@ -155,7 +156,9 @@ export const MemberPaymentHistoryScreen = () => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, fontSize: '0.9rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Receipt Number:</span>
-              <strong style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>#{selectedReceipt.id}</strong>
+              <strong style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>
+                {formatDisplayReceiptNumber(selectedReceipt.receiptNumber || selectedReceipt.id)}
+              </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, fontSize: '0.9rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Plan Description:</span>

@@ -1,8 +1,8 @@
 import React from 'react';
-import { Eye, FileText, Send, RefreshCw, Edit2, Trash2, RotateCcw, MessageCircle } from 'lucide-react';
+import { Eye, FileText, Edit2, Trash2, RotateCcw, MessageCircle } from 'lucide-react';
 import { formatCurrency, formatExcelDate } from '../../../../shared/utils/formatters';
 import { Badge } from '../../../../shared/components/Badge/Badge';
-import { detectReminderContext } from '../../../../shared/utils/whatsappReminder';
+import { formatIndianRupeeAmount } from '../../../../shared/utils/whatsappReminder';
 
 /**
  * Builds the complete columns configuration for the Member Table.
@@ -11,22 +11,39 @@ import { detectReminderContext } from '../../../../shared/utils/whatsappReminder
  * All headers and data cells are strictly centered and rendered in one line.
  */
 export const getMemberColumns = ({
+  pageOffset = 0,
   onSelectMember,
   onOpenReceipt,
-  onResendInvitation,
   onRenewMember,
   onSendWhatsApp,
   onEditMember,
   onDeleteMember,
-  resendingId,
-  renderInvitationBadge,
-  selectedIds,
-  onToggleSelectRow,
-  onToggleSelectAll,
-  isAllSelected,
-  isIndeterminate
+  renderInvitationBadge
 }) => {
   return [
+    // -------------------------------------------------------------
+    // DISPLAY-ONLY SERIAL NUMBER COLUMN
+    // -------------------------------------------------------------
+    {
+      header: 'Sr. No.',
+      key: 'srNo',
+      width: '85px',
+      align: 'center',
+      render: (_m, rowIdx = 0) => (
+        <span
+          style={{
+            fontWeight: 600,
+            fontSize: '0.86rem',
+            color: 'var(--text-secondary)',
+            fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          {pageOffset + rowIdx + 1}
+        </span>
+      )
+    },
+
     // -------------------------------------------------------------
     // EXCEL SHEET COLUMNS (1 - 11)
     // -------------------------------------------------------------
@@ -165,20 +182,25 @@ export const getMemberColumns = ({
     {
       header: 'Rc N',
       key: 'receiptNumber',
-      width: '95px',
+      width: '110px',
       render: (m) => (
-        m.receiptNumber ? (
+        <div style={{ display: 'flex', justifyContent: 'center', whiteSpace: 'nowrap' }}>
           <button
             type="button"
-            className="receipt-no-link"
+            className="btn btn-secondary btn-sm"
             onClick={() => onOpenReceipt(m)}
-            title="Click to view receipt"
+            title="View Membership Receipt"
+            style={{
+              color: 'var(--brand-primary)',
+              borderColor: 'rgba(255, 107, 0, 0.35)',
+              background: 'rgba(255, 107, 0, 0.05)',
+              fontWeight: 500
+            }}
           >
-            #{m.receiptNumber}
+            <FileText size={13} />
+            <span>Receipt</span>
           </button>
-        ) : (
-          <span style={{ color: 'var(--text-muted)' }}>—</span>
-        )
+        </div>
       )
     },
 
@@ -218,10 +240,10 @@ export const getMemberColumns = ({
     {
       header: 'Actions',
       key: 'actions',
-      width: '295px',
+      width: '185px',
       render: (m) => {
-        const waCtx = detectReminderContext(m);
-        const needsReminder = waCtx.isExpired || waCtx.isExpiringSoon || waCtx.hasBalanceDue;
+        const balanceDue = parseFloat(m.balanceAmount || 0);
+        const hasPendingBalance = Number.isFinite(balanceDue) && balanceDue > 0;
         return (
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
           <button
@@ -233,54 +255,23 @@ export const getMemberColumns = ({
             <Eye size={13} />
             <span>Profile</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onSendWhatsApp && onSendWhatsApp(m)}
-            title={`WhatsApp: ${waCtx.label}`}
-            style={
-              needsReminder
-                ? {
-                    color: '#15803D',
-                    borderColor: 'rgba(22, 163, 74, 0.45)',
-                    background: 'rgba(22, 163, 74, 0.1)',
-                    fontWeight: 600
-                  }
-                : { color: '#16A34A', borderColor: 'rgba(22, 163, 74, 0.25)' }
-            }
-          >
-            <MessageCircle size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onOpenReceipt(m)}
-            title="View Membership Receipt"
-            style={{
-              color: 'var(--brand-primary)',
-              borderColor: 'rgba(255, 107, 0, 0.35)',
-              background: 'rgba(255, 107, 0, 0.05)',
-              fontWeight: 500
-            }}
-          >
-            <FileText size={13} />
-            <span>Receipt</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onResendInvitation(m)}
-            disabled={resendingId === m.id}
-            title="Resend Activation Email"
-            style={{ color: 'var(--brand-primary)' }}
-          >
-            {resendingId === m.id ? (
-              <RefreshCw size={13} className="spin" />
-            ) : (
-              <Send size={13} />
-            )}
-            <span>Invite</span>
-          </button>
+          {hasPendingBalance && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onSendWhatsApp && onSendWhatsApp(m)}
+              title={`Send Payment Reminder (${formatIndianRupeeAmount(balanceDue)} due)`}
+              aria-label={`Send WhatsApp payment reminder to ${m.name}`}
+              style={{
+                color: '#15803D',
+                borderColor: 'rgba(22, 163, 74, 0.45)',
+                background: 'rgba(22, 163, 74, 0.1)',
+                fontWeight: 600
+              }}
+            >
+              <MessageCircle size={13} />
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary btn-sm"
